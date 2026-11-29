@@ -826,12 +826,18 @@ export const useAccessControlStore = create<AccessControlState>((set, get) => ({
     // 1. User-specific custom override takes precedence
     if (userId && state.userPermissions[userId]) {
       const userMap = state.userPermissions[userId]
-      let userTargetKey = menuId
+      let userTargetKey = menuId === 'kitchen' ? 'meals' : menuId
       if (!userMap[userTargetKey]) {
         if (menuId === 'branding' && userMap['hostel_settings']) {
           userTargetKey = 'hostel_settings'
         } else if (menuId === 'hostel_settings' && userMap['branding']) {
           userTargetKey = 'branding'
+        } else if (userTargetKey === 'meal_settings' && userMap['meals']) {
+          userTargetKey = 'meals'
+        } else if (userTargetKey === 'meals' && userMap['kitchen']) {
+          userTargetKey = 'kitchen'
+        } else if (userTargetKey === 'accounts' && userMap['cashbook']) {
+          userTargetKey = 'cashbook'
         }
       }
       if (userMap[userTargetKey] !== undefined) {
@@ -841,17 +847,24 @@ export const useAccessControlStore = create<AccessControlState>((set, get) => ({
 
     // 2. Role permissions fallback
     const roleMap = state.rolePermissions[role as ConfigurableRole]
-    let targetKey = menuId
+    let targetKey = menuId === 'kitchen' ? 'meals' : menuId
     if (!roleMap?.[targetKey]) {
       if (menuId === 'branding' && roleMap?.['hostel_settings']) {
         targetKey = 'hostel_settings'
       } else if (menuId === 'hostel_settings' && roleMap?.['branding']) {
         targetKey = 'branding'
+      } else if (targetKey === 'meal_settings' && roleMap?.['meals']) {
+        targetKey = 'meals'
+      } else if (targetKey === 'meals' && roleMap?.['kitchen']) {
+        targetKey = 'kitchen'
+      } else if (targetKey === 'accounts' && roleMap?.['cashbook']) {
+        targetKey = 'cashbook'
       }
     }
     if (!roleMap || !roleMap[targetKey]) {
       const def = DEFAULT_ROLE_PERMISSIONS[role as ConfigurableRole]
-      return def?.[targetKey]?.enabled ?? (targetKey === 'hostel_settings' ? (def?.['branding']?.enabled ?? true) : false)
+      const fallbackKey = (targetKey === 'meal_settings' && !def?.[targetKey]) ? 'meals' : targetKey
+      return def?.[fallbackKey]?.enabled ?? (fallbackKey === 'hostel_settings' ? (def?.['branding']?.enabled ?? true) : false)
     }
     return Boolean(roleMap[targetKey].enabled)
   },
@@ -867,12 +880,16 @@ export const useAccessControlStore = create<AccessControlState>((set, get) => ({
     // 1. User-specific custom override takes precedence
     if (userId && state.userPermissions[userId]) {
       const userMap = state.userPermissions[userId]
-      let userTargetKey = menuId
+      let userTargetKey = menuId === 'kitchen' ? 'meals' : menuId
       if (!userMap[userTargetKey]) {
         if (menuId === 'branding' && userMap['hostel_settings']) {
           userTargetKey = 'hostel_settings'
         } else if (menuId === 'hostel_settings' && userMap['branding']) {
           userTargetKey = 'branding'
+        } else if (userTargetKey === 'meal_settings' && userMap['meals']) {
+          userTargetKey = 'meals'
+        } else if (userTargetKey === 'meals' && userMap['kitchen']) {
+          userTargetKey = 'kitchen'
         }
       }
       const userMenuState = userMap[userTargetKey]
@@ -886,12 +903,16 @@ export const useAccessControlStore = create<AccessControlState>((set, get) => ({
 
     // 2. Role permissions fallback
     const roleMap = state.rolePermissions[role as ConfigurableRole]
-    let targetKey = menuId
+    let targetKey = menuId === 'kitchen' ? 'meals' : menuId
     if (!roleMap?.[targetKey]) {
       if (menuId === 'branding' && roleMap?.['hostel_settings']) {
         targetKey = 'hostel_settings'
       } else if (menuId === 'hostel_settings' && roleMap?.['branding']) {
         targetKey = 'branding'
+      } else if (targetKey === 'meal_settings' && roleMap?.['meals']) {
+        targetKey = 'meals'
+      } else if (targetKey === 'meals' && roleMap?.['kitchen']) {
+        targetKey = 'kitchen'
       }
     }
     const menuState = roleMap?.[targetKey] || DEFAULT_ROLE_PERMISSIONS[role as ConfigurableRole]?.[targetKey]

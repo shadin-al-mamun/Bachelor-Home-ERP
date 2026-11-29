@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <title>বোর্ডার সেলফ-সার্ভিস নির্দেশিকা (২-ইন-১ প্রিন্ট) — Bachelor Home ERP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 5mm 8mm 5mm 8mm;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    body {
+      font-family: 'Hind Siliguri', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      line-height: 1.35;
+      font-size: 11.5px;
+    }
+
+    .a4-wrapper {
+      width: 100%;
+      height: 287mm; /* Full A4 printable height */
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    /* Individual Leaflet Half (Fits in ~139mm each) */
+    .half-page {
+      height: 139.5mm;
+      max-height: 139.5mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 9px;
+      padding: 9px 12px;
+      background: #ffffff;
+      box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.05);
+    }
+
+    /* Header */
+    .header {
+      background: linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 8px 14px;
+      border-radius: 7px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 7px;
+    }
+
+    .header-left h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 2px;
+    }
+
+    .header-left p {
+      font-size: 11px;
+      color: #ccfbf1;
+      font-weight: 500;
+    }
+
+    .header-badge {
+      background: rgba(255, 255, 255, 0.18);
+      border: 1.5px solid rgba(255, 255, 255, 0.4);
+      padding: 4px 11px;
+      border-radius: 16px;
+      text-align: right;
+    }
+
+    .header-badge .badge-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #fef08a;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .header-badge .badge-sub {
+      font-size: 10px;
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* Section Titles */
+    .sec-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f766e;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-bottom: 5px;
+      border-bottom: 1.5px solid #ccfbf1;
+      padding-bottom: 2px;
+    }
+
+    .sec-title .num-badge {
+      background: #0f766e;
+      color: #ffffff;
+      width: 17px;
+      height: 17px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    /* 2-Column Row for Why & How */
+    .two-col-row {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 9px;
+      margin-bottom: 7px;
+    }
+
+    /* Why Section Cards */
+    .why-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .why-item {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #0f766e;
+      border-radius: 5px;
+      padding: 5px 7px;
+    }
+
+    .why-item strong {
+      font-size: 10.5px;
+      color: #0f172a;
+      display: block;
+      margin-bottom: 1px;
+    }
+
+    .why-item span {
+      font-size: 9.5px;
+      color: #475569;
+      line-height: 1.28;
+      display: block;
+    }
+
+    /* How to Use Steps */
+    .steps-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .step-box {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 5px;
+      padding: 4px 8px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .step-tag {
+      background: #16a34a;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .step-box-text {
+      font-size: 10px;
+      color: #1e293b;
+      line-height: 1.3;
+    }
+
+    .step-box-text strong {
+      color: #0f766e;
+      font-weight: 700;
+    }
+
+    /* What to do: Tasks Grid (6 items) */
+    .tasks-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+
+    .task-card {
+      background: #fafaf9;
+      border: 1px solid #e7e5e4;
+      border-radius: 5px;
+      padding: 5px 8px;
+      display: flex;
+      gap: 6px;
+      align-items: flex-start;
+    }
+
+    .task-icon {
+      font-size: 14px;
+      line-height: 1;
+      padding-top: 1px;
+    }
+
+    .task-detail strong {
+      font-size: 10.5px;
+      color: #1e293b;
+      display: block;
+      margin-bottom: 1px;
+    }
+
+    .task-detail span {
+      font-size: 9.5px;
+      color: #57534e;
+      line-height: 1.28;
+      display: block;
+    }
+
+    /* Cutoff Time Alert */
+    .cutoff-alert {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-left: 4.5px solid #d97706;
+      border-radius: 6px;
+      padding: 6px 11px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 6px;
+    }
+
+    .cutoff-alert .alert-ico {
+      font-size: 18px;
+      color: #d97706;
+      flex-shrink: 0;
+    }
+
+    .cutoff-alert .alert-content {
+      font-size: 10.6px;
+      color: #92400e;
+      line-height: 1.35;
+    }
+
+    .cutoff-alert .alert-content strong {
+      color: #b45309;
+      font-weight: 700;
+    }
+
+    /* Footer */
+    .footer {
+      border-top: 1.5px solid #e2e8f0;
+      padding-top: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9.8px;
+      color: #475569;
+      font-weight: 500;
+    }
+
+    .footer strong {
+      color: #0f766e;
+      font-weight: 700;
+    }
+
+    /* Middle Cut Divider Line with Scissors */
+    .divider-cut {
+      height: 6mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .divider-line {
+      width: 100%;
+      border-top: 1.5px dashed #64748b;
+      position: absolute;
+      top: 50%;
+    }
+
+    .divider-text {
+      background: #ffffff;
+      padding: 0 14px;
+      position: relative;
+      font-size: 10px;
+      font-weight: 700;
+      color: #475569;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="a4-wrapper">
+
+    <!-- ==================== TOP HALF COPY (১ম কপি) ==================== -->
+    <div class="half-page">
+      <div>
+        <!-- Header -->
+        <div class="header">
+          <div class="header-left">
+            <h1>🏠 Bachelor Home ERP — বোর্ডার গাইডলাইন</h1>
+            <p>স্মার্ট মেস ও বোর্ডার সেলফ-সার্ভিস পোর্টাল ব্যবহারের নিয়মাবলী</p>
+          </div>
+          <div class="header-badge">
+            <div class="badge-title">বোর্ডার পোর্টাল</div>
+            <div class="badge-sub">ওয়েবসাইট: bachelorhomebd.com</div>
+          </div>
+        </div>
+
+        <!-- Row: Why use & How to use -->
+        <div class="two-col-row">
+          <!-- Why use -->
+          <div>
+            <div class="sec-title">
+              <span class="num-badge">১</span>
+              <span>কেন সফটওয়্যারটি ব্যবহার করবেন?</span>
+            </div>
+            <div class="why-list">
+              <div class="why-item">
+                <strong>১০০% নির্ভুল হিসাব</strong>
+                <span>খাতায় মিল তোলা বা হিসাবের কাটাকাটি নেই; সম্পূর্ণ স্বচ্ছ হিসাব।</span>
+              </div>
+              <div class="why-item">
+                <strong>লাইভ মিল ও ব্যালেন্স</strong>
+                <span>কয়টি মিল খেলেন ও কত বকেয়া রয়েছে—সব মোবাইলেই সরাসরি দেখা যায়।</span>
+              </div>
+              <div class="why-item">
+                <strong>ডিজিটাল মানি রসিদ</strong>
+                <span>টাকা জমার সাথে সাথে মানি রসিদ তৈরি হয় ও সারাজীবন সেভ থাকে।</span>
+              </div>
+              <div class="why-item">
+                <strong>নিজের খাবার নিজে নিয়ন্ত্রণ</strong>
+                <span>কারও কাছে না গিয়ে নিজের সুবিধামতো মোবাইল থেকেই মিল অন/অফ করুন।</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- How to use -->
+          <div>
+            <div class="sec-title">
+              <span class="num-badge">২</span>
+              <span>কিভাবে ব্যবহার করবেন? (৩টি সহজ ধাপ)</span>
+            </div>
+            <div class="steps-list">
+              <div class="step-box">
+                <span class="step-tag">ধাপ ১</span>
+                <span class="step-box-text">মোবাইলের Chrome/Safari ব্রাউজারে <strong>bachelorhomebd.com</strong> ওপেন করুন।</span>
+              </div>
+              <div class="step-box">
+                <span class="step-tag">ধাপ ২</span>
+                <span class="step-box-text">ব্রাউজারের ৩-ডট (⋮) মেনু চেপে <strong>"Install App / Add to Home Screen"</strong> করুন।</span>
+              </div>
+              <div class="step-box">
+                <span class="step-tag">ধাপ ৩</span>
+                <span class="step-box-text">হোস্টেল থেকে দেওয়া আপনার <strong>মোবাইল নম্বর ও পাসওয়ার্ড</strong> দিয়ে লগইন করুন।</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section: Tasks Grid -->
+        <div class="sec-title">
+          <span class="num-badge">৩</span>
+          <span>সফটওয়্যারটিতে বোর্ডাররা কী কী কাজ করতে পারবেন? (প্রধান কার্যাবলী)</span>
+        </div>
+        <div class="tasks-grid">
+          <div class="task-card">
+            <span class="task-icon">🍲</span>
+            <div class="task-detail">
+              <strong>১. মিল অন বা অফ করা</strong>
+              <span>ক্যালেন্ডার দেখে সকাল, দুপুর ও রাতের খাবার এক ক্লিকে অন (সবুজ) বা অফ (লাল) করুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">👥</span>
+            <div class="task-detail">
+              <strong>২. গেস্ট মিল বুকিং</strong>
+              <span>হোস্টেলে কোনো মেহমান বা বন্ধু আসলে তাদের খাবারের জন্য আগে থেকেই মিল বুক করুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">📊</span>
+            <div class="task-detail">
+              <strong>৩. মিল হিস্ট্রি ও কাউন্ট</strong>
+              <span>চলতি মাসে কতটি সকালের নাস্তা, দুপুর ও রাতের খাবার খেলেন তার তালিকা দেখুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">💰</span>
+            <div class="task-detail">
+              <strong>৪. বকেয়া বিল ও ব্রেকডাউন</strong>
+              <span>সিট ভাড়া, খাওয়ার মিল চার্জ ও ইউটিলিটি বিলের পুঙ্খানুপুঙ্খ হিসাব স্বচ্ছভাবে দেখুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">🧾</span>
+            <div class="task-detail">
+              <strong>৫. ডিজিটাল রসিদ ডাউনলোড</strong>
+              <span>ম্যানেজারের কাছে টাকা জমার সকল মানি রসিদ যেকোনো সময় ডাউনলোড বা প্রিন্ট করুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">📢</span>
+            <div class="task-detail">
+              <strong>৬. নোটিশ ও কিচেন মেনু</strong>
+              <span>হোস্টেলের জরুরি নোটিশ, সাপ্তাহিক খাবারের মেনু ও নিয়মাবলী সরাসরি পোর্টাল থেকে পড়ুন।</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cut-off Time Alert -->
+        <div class="cutoff-alert">
+          <div class="alert-ico">⏰</div>
+          <div class="alert-content">
+            <strong>কাট-অফ টাইম (Cut-off Time) সতর্কতা:</strong> আগামীকালের মিলের (সকাল, দুপুর ও রাত) জন্য মিল চালু বা বন্ধ করার সর্বশেষ সময় হলো <strong>আজ রাত ১০:০০ টা</strong>। রাত ১০:০০ টার পর বাবুর্চির রান্নার সুবিধার্থে মিল সিস্টেম স্বয়ংক্রিয়ভাবে লক হয়ে যাবে।
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="footer">
+        <div>লগইন পোর্টাল: <strong>bachelorhomebd.com</strong></div>
+        <div>Bachelor Home ERP • যেকোনো সমস্যায় হোস্টেল ম্যানেজারের সাথে যোগাযোগ করুন</div>
+      </div>
+    </div>
+
+    <!-- ==================== MIDDLE CUTTING LINE (কাঁচি চিহ্ন) ==================== -->
+    <div class="divider-cut">
+      <div class="divider-line"></div>
+      <div class="divider-text">
+        <span>✂</span>
+        <span>এখান থেকে কেটে আলাদা করুন (১ পাতা প্রিন্ট করে ২ জন বোর্ডারকে দিন)</span>
+        <span>✂</span>
+      </div>
+    </div>
+
+    <!-- ==================== BOTTOM HALF COPY (২য় কপি) ==================== -->
+    <div class="half-page">
+      <div>
+        <!-- Header -->
+        <div class="header">
+          <div class="header-left">
+            <h1>🏠 Bachelor Home ERP — বোর্ডার গাইডলাইন</h1>
+            <p>স্মার্ট মেস ও বোর্ডার সেলফ-সার্ভিস পোর্টাল ব্যবহারের নিয়মাবলী</p>
+          </div>
+          <div class="header-badge">
+            <div class="badge-title">বোর্ডার পোর্টাল</div>
+            <div class="badge-sub">ওয়েবসাইট: bachelorhomebd.com</div>
+          </div>
+        </div>
+
+        <!-- Row: Why use & How to use -->
+        <div class="two-col-row">
+          <!-- Why use -->
+          <div>
+            <div class="sec-title">
+              <span class="num-badge">১</span>
+              <span>কেন সফটওয়্যারটি ব্যবহার করবেন?</span>
+            </div>
+            <div class="why-list">
+              <div class="why-item">
+                <strong>১০০% নির্ভুল হিসাব</strong>
+                <span>খাতায় মিল তোলা বা হিসাবের কাটাকাটি নেই; সম্পূর্ণ স্বচ্ছ হিসাব।</span>
+              </div>
+              <div class="why-item">
+                <strong>লাইভ মিল ও ব্যালেন্স</strong>
+                <span>কয়টি মিল খেলেন ও কত বকেয়া রয়েছে—সব মোবাইলেই সরাসরি দেখা যায়।</span>
+              </div>
+              <div class="why-item">
+                <strong>ডিজিটাল মানি রসিদ</strong>
+                <span>টাকা জমার সাথে সাথে মানি রসিদ তৈরি হয় ও সারাজীবন সেভ থাকে।</span>
+              </div>
+              <div class="why-item">
+                <strong>নিজের খাবার নিজে নিয়ন্ত্রণ</strong>
+                <span>কারও কাছে না গিয়ে নিজের সুবিধামতো মোবাইল থেকেই মিল অন/অফ করুন।</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- How to use -->
+          <div>
+            <div class="sec-title">
+              <span class="num-badge">২</span>
+              <span>কিভাবে ব্যবহার করবেন? (৩টি সহজ ধাপ)</span>
+            </div>
+            <div class="steps-list">
+              <div class="step-box">
+                <span class="step-tag">ধাপ ১</span>
+                <span class="step-box-text">মোবাইলের Chrome/Safari ব্রাউজারে <strong>bachelorhomebd.com</strong> ওপেন করুন।</span>
+              </div>
+              <div class="step-box">
+                <span class="step-tag">ধাপ ২</span>
+                <span class="step-box-text">ব্রাউজারের ৩-ডট (⋮) মেনু চেপে <strong>"Install App / Add to Home Screen"</strong> করুন।</span>
+              </div>
+              <div class="step-box">
+                <span class="step-tag">ধাপ ৩</span>
+                <span class="step-box-text">হোস্টেল থেকে দেওয়া আপনার <strong>মোবাইল নম্বর ও পাসওয়ার্ড</strong> দিয়ে লগইন করুন।</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section: Tasks Grid -->
+        <div class="sec-title">
+          <span class="num-badge">৩</span>
+          <span>সফটওয়্যারটিতে বোর্ডাররা কী কী কাজ করতে পারবেন? (প্রধান কার্যাবলী)</span>
+        </div>
+        <div class="tasks-grid">
+          <div class="task-card">
+            <span class="task-icon">🍲</span>
+            <div class="task-detail">
+              <strong>১. মিল অন বা অফ করা</strong>
+              <span>ক্যালেন্ডার দেখে সকাল, দুপুর ও রাতের খাবার এক ক্লিকে অন (সবুজ) বা অফ (লাল) করুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">👥</span>
+            <div class="task-detail">
+              <strong>২. গেস্ট মিল বুকিং</strong>
+              <span>হোস্টেলে কোনো মেহমান বা বন্ধু আসলে তাদের খাবারের জন্য আগে থেকেই মিল বুক করুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">📊</span>
+            <div class="task-detail">
+              <strong>৩. মিল হিস্ট্রি ও কাউন্ট</strong>
+              <span>চলতি মাসে কতটি সকালের নাস্তা, দুপুর ও রাতের খাবার খেলেন তার তালিকা দেখুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">💰</span>
+            <div class="task-detail">
+              <strong>৪. বকেয়া বিল ও ব্রেকডাউন</strong>
+              <span>সিট ভাড়া, খাওয়ার মিল চার্জ ও ইউটিলিটি বিলের পুঙ্খানুপুঙ্খ হিসাব স্বচ্ছভাবে দেখুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">🧾</span>
+            <div class="task-detail">
+              <strong>৫. ডিজিটাল রসিদ ডাউনলোড</strong>
+              <span>ম্যানেজারের কাছে টাকা জমার সকল মানি রসিদ যেকোনো সময় ডাউনলোড বা প্রিন্ট করুন।</span>
+            </div>
+          </div>
+          <div class="task-card">
+            <span class="task-icon">📢</span>
+            <div class="task-detail">
+              <strong>৬. নোটিশ ও কিচেন মেনু</strong>
+              <span>হোস্টেলের জরুরি নোটিশ, সাপ্তাহিক খাবারের মেনু ও নিয়মাবলী সরাসরি পোর্টাল থেকে পড়ুন।</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cut-off Time Alert -->
+        <div class="cutoff-alert">
+          <div class="alert-ico">⏰</div>
+          <div class="alert-content">
+            <strong>কাট-অফ টাইম (Cut-off Time) সতর্কতা:</strong> আগামীকালের মিলের (সকাল, দুপুর ও রাত) জন্য মিল চালু বা বন্ধ করার সর্বশেষ সময় হলো <strong>আজ রাত ১০:০০ টা</strong>। রাত ১০:০০ টার পর বাবুর্চির রান্নার সুবিধার্থে মিল সিস্টেম স্বয়ংক্রিয়ভাবে লক হয়ে যাবে।
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="footer">
+        <div>লগইন পোর্টাল: <strong>bachelorhomebd.com</strong></div>
+        <div>Bachelor Home ERP • যেকোনো সমস্যায় হোস্টেল ম্যানেজারের সাথে যোগাযোগ করুন</div>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>
