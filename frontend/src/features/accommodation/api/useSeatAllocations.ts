@@ -301,6 +301,17 @@ export function useAllocateSeatMutation() {
           })
           .eq('id', effectiveBoarderId)
 
+        if (profileRow?.id) {
+          await supabase
+            .from('profiles')
+            .update({
+              role: 'BOARDER',
+              remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', profileRow.id)
+        }
+
         newAllocationId = directAlloc.id
       }
 

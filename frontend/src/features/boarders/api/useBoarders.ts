@@ -1176,6 +1176,14 @@ export function useBoarders(filters?: BoarderFilters) {
             status,
             cancellation_reason,
             created_at,
+            boarder:boarders(
+              id,
+              full_name,
+              phone_number,
+              email,
+              user_id,
+              status
+            ),
             seat:seats(
               id,
               seat_code,
@@ -1205,19 +1213,43 @@ export function useBoarders(filters?: BoarderFilters) {
         console.warn('Direct allocations lookup failed:', allocErr)
       }
 
-      const allocsByBoarder = new Map<string, any[]>()
+      const allocsByBoarderId = new Map<string, any[]>()
+      const allocsByUserId = new Map<string, any[]>()
+      const allocsByPhone = new Map<string, any[]>()
+      const allocsByName = new Map<string, any[]>()
+
       directAllocs.forEach((a: any) => {
-        if (!allocsByBoarder.has(a.boarder_id)) {
-          allocsByBoarder.set(a.boarder_id, [])
+        const bId = a.boarder_id || a.boarder?.id
+        if (bId) {
+          if (!allocsByBoarderId.has(bId)) allocsByBoarderId.set(bId, [])
+          allocsByBoarderId.get(bId)!.push(a)
         }
-        allocsByBoarder.get(a.boarder_id)!.push(a)
+        const uId = a.boarder?.user_id
+        if (uId) {
+          if (!allocsByUserId.has(uId)) allocsByUserId.set(uId, [])
+          allocsByUserId.get(uId)!.push(a)
+        }
+        const bPhone = cleanPhone(a.boarder?.phone_number)
+        if (bPhone) {
+          if (!allocsByPhone.has(bPhone)) allocsByPhone.set(bPhone, [])
+          allocsByPhone.get(bPhone)!.push(a)
+        }
+        const bName = a.boarder?.full_name ? a.boarder.full_name.trim().toLowerCase() : ''
+        if (bName) {
+          if (!allocsByName.has(bName)) allocsByName.set(bName, [])
+          allocsByName.get(bName)!.push(a)
+        }
       })
 
       // 1.d Attach active allocations to existing boarders in data (pure in-memory enrichment)
       data = (data || []).map((b: any) => {
+        const bPhone = cleanPhone(b.phone_number)
+        const bName = b.full_name ? b.full_name.trim().toLowerCase() : ''
         const matchedAllocs =
-          allocsByBoarder.get(b.id) ||
-          (b.user_id ? allocsByBoarder.get(b.user_id) : null)
+          allocsByBoarderId.get(b.id) ||
+          (b.user_id ? allocsByUserId.get(b.user_id) || allocsByBoarderId.get(b.user_id) : null) ||
+          (bPhone ? allocsByPhone.get(bPhone) : null) ||
+          (bName ? allocsByName.get(bName) : null)
 
         if (matchedAllocs && matchedAllocs.length > 0) {
           const existing = b.active_allocation
@@ -1227,13 +1259,12 @@ export function useBoarders(filters?: BoarderFilters) {
             : []
 
           b.status = 'ACTIVE'
-          if (!b.remarks || b.remarks.includes('সিট বরাদ্দের অপেক্ষায়') || b.remarks.includes('অনুমোদিত')) {
-            b.remarks = 'সিট বরাদ্দ সম্পন্ন'
-          }
+          b.remarks = 'সিট বরাদ্দ সম্পন্ন'
 
           return {
             ...b,
             status: 'ACTIVE',
+            remarks: 'সিট বরাদ্দ সম্পন্ন',
             active_allocation: [...existing, ...matchedAllocs],
           }
         }
@@ -1253,28 +1284,35 @@ export function useBoarders(filters?: BoarderFilters) {
           applicantProfiles.forEach((p: any) => {
             const pPhone = cleanPhone(p.phone_number)
             const pEmail = p.email ? p.email.toLowerCase().trim() : ''
+            const pName = p.full_name ? p.full_name.trim().toLowerCase() : ''
 
             // Check if profile belongs to an existing boarder in data
             const matchingBoarder = (data || []).find((b: any) =>
               (b.user_id && b.user_id === p.id) ||
               (b.id && b.id === p.id) ||
               (pEmail && b.email && b.email.toLowerCase().trim() === pEmail) ||
-              (pPhone && cleanPhone(b.phone_number) === pPhone)
+              (pPhone && cleanPhone(b.phone_number) === pPhone) ||
+              (pName && b.full_name && b.full_name.trim().toLowerCase() === pName)
             )
 
             // Check if profile or its matching boarder already has an allocated seat in allocations
             const pAllocs =
-              allocsByBoarder.get(p.id) ||
-              (matchingBoarder ? allocsByBoarder.get(matchingBoarder.id) || (matchingBoarder.user_id ? allocsByBoarder.get(matchingBoarder.user_id) : null) : null)
+              allocsByUserId.get(p.id) ||
+              allocsByBoarderId.get(p.id) ||
+              (pPhone ? allocsByPhone.get(pPhone) : null) ||
+              (pName ? allocsByName.get(pName) : null) ||
+              (matchingBoarder ? matchingBoarder.active_allocation : null)
 
-            const hasAllocatedSeat = Boolean(pAllocs && pAllocs.length > 0)
+            const hasAllocatedSeat = Boolean(
+              pAllocs && (Array.isArray(pAllocs) ? pAllocs.length > 0 : Boolean(pAllocs))
+            )
 
             if (matchingBoarder) {
               if (!matchingBoarder.user_id) {
                 matchingBoarder.user_id = p.id
               }
               // If seat is allocated, enforce ACTIVE status and clean remarks
-              if (hasAllocatedSeat) {
+              if (hasAllocatedSeat || matchingBoarder.active_allocation) {
                 matchingBoarder.status = 'ACTIVE'
                 matchingBoarder.remarks = 'সিট বরাদ্দ সম্পন্ন'
                 if (!matchingBoarder.active_allocation) {
@@ -1394,8 +1432,33 @@ export function useBoarders(filters?: BoarderFilters) {
         }
       })
 
+      // Collect all active allocated identities across the hostel
+      const activeAllocatedNames = new Set<string>()
+      const activeAllocatedPhones = new Set<string>()
+      const activeAllocatedUserIds = new Set<string>()
+
+      rawList.forEach((b: any) => {
+        if (b.status === 'ACTIVE' && b.active_allocation) {
+          if (b.user_id) activeAllocatedUserIds.add(b.user_id)
+          const p = cleanPhone(b.phone_number)
+          if (p) activeAllocatedPhones.add(p)
+          if (b.full_name) activeAllocatedNames.add(b.full_name.trim().toLowerCase())
+        }
+      })
+
+      // Deduplicate: If someone already has an ACTIVE allocation, discard any duplicate PENDING profile row
+      const deduplicatedList = rawList.filter((b: any) => {
+        if (b.status === 'PENDING' && !b.active_allocation) {
+          if (b.user_id && activeAllocatedUserIds.has(b.user_id)) return false
+          const p = cleanPhone(b.phone_number)
+          if (p && activeAllocatedPhones.has(p)) return false
+          if (b.full_name && activeAllocatedNames.has(b.full_name.trim().toLowerCase())) return false
+        }
+        return true
+      })
+
       // Strictly filter out super admin test records (shadin0158@gmail.com should never be listed as a boarder)
-      let filteredList = rawList.filter((b: any) => {
+      let filteredList = deduplicatedList.filter((b: any) => {
         if (b.boarder_code === 'BDR-2026-4071') return false
         if (b.email?.toLowerCase() === 'shadin0158@gmail.com') return false
         if (b.user_id && staffUserIds.has(b.user_id)) return false
@@ -1414,7 +1477,7 @@ export function useBoarders(filters?: BoarderFilters) {
 
       return result
     },
-    refetchInterval: 3000, // Poll every 3 seconds for instant cross-device updates
+    refetchInterval: 15000,
     refetchOnWindowFocus: true,
   })
 }
