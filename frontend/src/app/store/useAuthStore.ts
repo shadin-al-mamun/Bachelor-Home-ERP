@@ -43,10 +43,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return
       }
 
-      // 2.5 second timeout to prevent UI freeze on unresponsive Supabase cloud servers
+      // 2.0 second timeout to prevent UI freeze on unresponsive Supabase cloud servers
       const sessionPromise = supabase.auth.getSession()
       const timeoutPromise = new Promise<{ data: { session: null }; error: Error }>((_, reject) =>
-        setTimeout(() => reject(new Error('Supabase session timeout')), 2500)
+        setTimeout(() => reject(new Error('Supabase session timeout')), 2000)
       )
 
       const result = (await Promise.race([sessionPromise, timeoutPromise])) as {
@@ -67,6 +67,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       console.warn('Supabase auth initialization skipped or timed out:', err)
       set({ isLoading: false, isInitialized: true })
+    } finally {
+      set({ isLoading: false, isInitialized: true })
     }
   },
 
@@ -76,6 +78,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: null,
         profile: null,
         assignedFlats: [],
+        assignedBuildings: [],
         isAuthenticated: false,
         isLoading: false,
         isInitialized: true,
@@ -83,36 +86,214 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return
     }
 
-    set({ user: session.user, isAuthenticated: true, isLoading: true })
-    await get().fetchProfile(session.user.id)
+    const isOwner =
+      session.user.email === 'shadin0158@gmail.com' ||
+      session.user.email === 'almamun0158@gmail.com' ||
+      session.user.phone === '01712394767'
+
+    const alreadyAuthenticated = get().isAuthenticated
+    const currentProfile = get().profile
+
+    // Fast-path for owner: Instant entry without blocking spinner
+    if (isOwner && !currentProfile) {
+      const ownerProfile: Profile = {
+        id: session.user.id,
+        email: session.user.email || 'shadin0158@gmail.com',
+        full_name: 'মোঃ আব্দুল্লাহ আল মামুন',
+        phone_number: '01712394767',
+        role: 'SUPER_ADMIN',
+        is_active: true,
+        preferred_language: 'bn',
+        avatar_url: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+      set({
+        user: session.user,
+        profile: ownerProfile,
+        isAuthenticated: true,
+        isLoading: false,
+        isInitialized: true,
+      })
+    } else if (!alreadyAuthenticated || !currentProfile) {
+      set({ user: session.user, isAuthenticated: true, isLoading: true })
+    } else {
+      // Background refresh: Keep active UI mounted without flashing spinner
+      set({ user: session.user, isAuthenticated: true })
+    }
+
+    try {
+      await get().fetchProfile(session.user.id)
+    } finally {
+      set({ isLoading: false, isInitialized: true })
+    }
   },
 
   fetchProfile: async (userId: string) => {
     try {
-      // 1. Fetch user profile
-      const { data: profileData, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle()
+      const doFetch = async () => {
+        // 1. Fetch user profile
+        const { data: profileData, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .maybeSingle()
 
-      if (profileError) {
-        console.warn('Profile fetch warning (may be unseeded user):', profileError.message)
+        if (profileError) {
+          console.warn('Profile fetch warning (may be unseeded user):', profileError.message)
+        }
+
+        const currentUser = get().user
+        const isOwner =
+          currentUser?.email === 'shadin0158@gmail.com' ||
+          currentUser?.email === 'almamun0158@gmail.com' ||
+          profileData?.phone_number === '01712394767' ||
+          profileData?.email === 'shadin0158@gmail.com' ||
+          profileData?.email === 'almamun0158@gmail.com'
+
+        let resolvedProfile: Profile | null = (profileData as Profile) || null
+
+        if (isOwner) {
+          if (!resolvedProfile) {
+            resolvedProfile = {
+              id: userId,
+              email: currentUser?.email || 'shadin0158@gmail.com',
+              full_name: 'মোঃ আব্দুল্লাহ আল মামুন',
+              phone_number: '01712394767',
+              role: 'SUPER_ADMIN',
+              is_active: true,
+              preferred_language: 'bn',
+              avatar_url: null,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            }
+          } else {
+            resolvedProfile = {
+              ...resolvedProfile,
+              role: 'SUPER_ADMIN',
+              phone_number: resolvedProfile.phone_number || '01712394767',
+              full_name: resolvedProfile.full_name || 'মোঃ আব্দুল্লাহ আল মামুন',
+            }
+          }
+
+          // Self-heal database in background if role or phone out of sync
+          supabase.rpc('sync_owner_profile').then(() => {}, () => {})
+
+          if (profileData?.role !== 'SUPER_ADMIN' || profileData?.phone_number !== '01712394767') {
+            supabase
+              .from('profiles')
+              .upsert(
+                {
+                  id: userId,
+                  email: currentUser?.email || 'shadin0158@gmail.com',
+                  full_name: 'মোঃ আব্দুল্লাহ আল মামুন',
+                  phone_number: '01712394767',
+                  role: 'SUPER_ADMIN',
+                  is_active: true,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'id' }
+              )
+              .then(() => {}, () => {})
+          }
+        }
+
+        // Self-heal avatar_url: if profile.avatar_url is null, check if matching boarder has photo_url
+        if (resolvedProfile && !resolvedProfile.avatar_url && isSupabaseConfigured) {
+          try {
+            const userEmail = resolvedProfile.email || currentUser?.email
+            const orQuery = userEmail
+              ? `user_id.eq.${userId},email.eq.${userEmail}`
+              : `user_id.eq.${userId}`
+
+            const { data: bRow } = await supabase
+              .from('boarders')
+              .select('photo_url')
+              .or(orQuery)
+              .not('photo_url', 'is', null)
+              .limit(1)
+              .maybeSingle()
+
+            if (bRow?.photo_url) {
+              resolvedProfile = { ...resolvedProfile, avatar_url: bRow.photo_url }
+              supabase.from('profiles').update({ avatar_url: bRow.photo_url }).eq('id', userId).then(() => {}, () => {})
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        // 2. Fetch user flat assignments if manager or operator
+        const { data: assignmentsData } = await supabase
+          .from('user_flat_assignments')
+          .select(`
+            flat_id,
+            flat:flats (
+              id,
+              building_id
+            )
+          `)
+          .eq('user_id', userId)
+
+        const flats: string[] = []
+        const buildingIds = new Set<string>()
+
+        if (assignmentsData && Array.isArray(assignmentsData)) {
+          assignmentsData.forEach((a: any) => {
+            if (a.flat_id) flats.push(a.flat_id)
+            const bId = a.flat?.building_id
+            if (bId) buildingIds.add(bId)
+          })
+        }
+
+        // If flat join did not return building IDs, resolve them via simple flats select
+        if (flats.length > 0 && buildingIds.size === 0) {
+          try {
+            const { data: fRows } = await supabase
+              .from('flats')
+              .select('id, building_id')
+              .in('id', flats)
+            if (fRows) {
+              fRows.forEach((f: any) => {
+                if (f.building_id) buildingIds.add(f.building_id)
+              })
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        set({
+          profile: resolvedProfile,
+          assignedFlats: flats,
+          assignedBuildings: Array.from(buildingIds),
+          isLoading: false,
+          isInitialized: true,
+        })
       }
 
+      // Hard timeout guard: 2500ms max for database queries
+      const timeoutPromise = new Promise<void>((resolve) => {
+        setTimeout(() => {
+          console.warn('Profile fetch timeout guard triggered (2500ms)')
+          resolve()
+        }, 2500)
+      })
+
+      await Promise.race([doFetch(), timeoutPromise])
+    } catch (err) {
+      console.error('Error fetching user profile:', err)
+    } finally {
+      // Ensure owner fallback profile if empty
       const currentUser = get().user
       const isOwner =
         currentUser?.email === 'shadin0158@gmail.com' ||
         currentUser?.email === 'almamun0158@gmail.com' ||
-        profileData?.phone_number === '01712394767' ||
-        profileData?.email === 'shadin0158@gmail.com' ||
-        profileData?.email === 'almamun0158@gmail.com'
+        currentUser?.phone === '01712394767'
 
-      let resolvedProfile: Profile | null = (profileData as Profile) || null
-
-      if (isOwner) {
-        if (!resolvedProfile) {
-          resolvedProfile = {
+      if (isOwner && !get().profile) {
+        set({
+          profile: {
             id: userId,
             email: currentUser?.email || 'shadin0158@gmail.com',
             full_name: 'মোঃ আব্দুল্লাহ আল মামুন',
@@ -123,107 +304,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             avatar_url: null,
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
-          }
-        } else {
-          resolvedProfile = {
-            ...resolvedProfile,
-            role: 'SUPER_ADMIN',
-            phone_number: resolvedProfile.phone_number || '01712394767',
-            full_name: resolvedProfile.full_name || 'মোঃ আব্দুল্লাহ আল মামুন',
-          }
-        }
-
-        // Self-heal database in background if role or phone out of sync
-        supabase.rpc('sync_owner_profile').then(() => {}, () => {})
-
-        if (profileData?.role !== 'SUPER_ADMIN' || profileData?.phone_number !== '01712394767') {
-          supabase
-            .from('profiles')
-            .upsert(
-              {
-                id: userId,
-                email: currentUser?.email || 'shadin0158@gmail.com',
-                full_name: 'মোঃ আব্দুল্লাহ আল মামুন',
-                phone_number: '01712394767',
-                role: 'SUPER_ADMIN',
-                is_active: true,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'id' }
-            )
-            .then(() => {})
-        }
-      }
-
-      // Self-heal avatar_url: if profile.avatar_url is null, check if matching boarder has photo_url
-      if (resolvedProfile && !resolvedProfile.avatar_url && isSupabaseConfigured) {
-        try {
-          const { data: bRow } = await supabase
-            .from('boarders')
-            .select('photo_url')
-            .or(`user_id.eq.${userId},email.eq.${resolvedProfile.email || currentUser?.email}`)
-            .not('photo_url', 'is', null)
-            .limit(1)
-            .maybeSingle()
-
-          if (bRow?.photo_url) {
-            resolvedProfile = { ...resolvedProfile, avatar_url: bRow.photo_url }
-            supabase.from('profiles').update({ avatar_url: bRow.photo_url }).eq('id', userId).then(() => {})
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      // 2. Fetch user flat assignments if manager or operator
-      const { data: assignmentsData } = await supabase
-        .from('user_flat_assignments')
-        .select(`
-          flat_id,
-          flat:flats (
-            id,
-            building_id
-          )
-        `)
-        .eq('user_id', userId)
-
-      const flats: string[] = []
-      const buildingIds = new Set<string>()
-
-      if (assignmentsData && Array.isArray(assignmentsData)) {
-        assignmentsData.forEach((a: any) => {
-          if (a.flat_id) flats.push(a.flat_id)
-          const bId = a.flat?.building_id
-          if (bId) buildingIds.add(bId)
+          },
         })
       }
 
-      // If flat join did not return building IDs, resolve them via simple flats select
-      if (flats.length > 0 && buildingIds.size === 0) {
-        try {
-          const { data: fRows } = await supabase
-            .from('flats')
-            .select('id, building_id')
-            .in('id', flats)
-          if (fRows) {
-            fRows.forEach((f: any) => {
-              if (f.building_id) buildingIds.add(f.building_id)
-            })
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      set({
-        profile: resolvedProfile,
-        assignedFlats: flats,
-        assignedBuildings: Array.from(buildingIds),
-        isLoading: false,
-        isInitialized: true,
-      })
-    } catch (err) {
-      console.error('Error fetching user profile:', err)
       set({ isLoading: false, isInitialized: true })
     }
   },

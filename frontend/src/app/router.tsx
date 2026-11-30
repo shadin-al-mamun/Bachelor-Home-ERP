@@ -43,8 +43,25 @@ export interface ProtectedRouteProps {
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles, menuId, children }) => {
   const { isAuthenticated, profile, isLoading } = useAuthStore()
   const location = useLocation()
+  const [timedOut, setTimedOut] = React.useState(false)
 
-  if (isLoading) {
+  // Failsafe timer: If auth loading takes > 3.5 seconds, force unblock to prevent infinite spinner
+  React.useEffect(() => {
+    let timer: any = null
+    if (isLoading) {
+      timer = setTimeout(() => {
+        setTimedOut(true)
+        useAuthStore.setState({ isLoading: false, isInitialized: true })
+      }, 3500)
+    } else {
+      setTimedOut(false)
+    }
+    return () => {
+      if (timer) clearTimeout(timer)
+    }
+  }, [isLoading])
+
+  if (isLoading && !timedOut) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-3">
         <div className="w-8 h-8 rounded-full border-2 border-primary-500 border-t-transparent animate-spin" />
