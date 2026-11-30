@@ -18,6 +18,9 @@ import {
   SlidersHorizontal,
   Calendar,
   User,
+  ChevronLeft,
+  ChevronRight,
+  Search,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '@/app/store/useAuthStore'
@@ -217,6 +220,31 @@ export const OwnerDashboardPage: React.FC = () => {
   const [trendMetric, setTrendMetric] = useState<'SURPLUS' | 'ALL'>('ALL')
   const [isStaffMealControlOpen, setIsStaffMealControlOpen] = useState(false)
 
+  // Lightweight dashboard pagination & quick search for pending applicants (keeps DOM superfast)
+  const [applicantPage, setApplicantPage] = useState(0)
+  const [applicantSearch, setApplicantSearch] = useState('')
+  const APPLICANTS_PER_DASHBOARD_PAGE = 6
+
+  const filteredPendingBoarders = useMemo(() => {
+    if (!applicantSearch.trim()) return pendingBoarders
+    const q = applicantSearch.toLowerCase().trim()
+    return pendingBoarders.filter(
+      (b) =>
+        b.full_name?.toLowerCase().includes(q) ||
+        b.phone_number?.includes(q) ||
+        b.boarder_code?.toLowerCase().includes(q) ||
+        (b.institution && b.institution.toLowerCase().includes(q))
+    )
+  }, [pendingBoarders, applicantSearch])
+
+  const totalApplicantPages = Math.ceil(filteredPendingBoarders.length / APPLICANTS_PER_DASHBOARD_PAGE)
+  const pagedPendingBoarders = useMemo(() => {
+    return filteredPendingBoarders.slice(
+      applicantPage * APPLICANTS_PER_DASHBOARD_PAGE,
+      (applicantPage + 1) * APPLICANTS_PER_DASHBOARD_PAGE
+    )
+  }, [filteredPendingBoarders, applicantPage])
+
   // Dynamically generate financial month options (current month + past 11 months + ALL)
   const monthOptions = useMemo(() => {
     const options: { value: string; label: string }[] = []
@@ -250,9 +278,9 @@ export const OwnerDashboardPage: React.FC = () => {
   const duesAging = dashboard?.dues_aging || []
   const baseActivities = dashboard?.recent_activities || []
 
-  // Prepend pending boarder applications to recent activity stream
+  // Prepend recent pending boarder applications to activity stream (capped to 15 items for 60fps render speed)
   const recentActivities = [
-    ...pendingBoarders.map((b) => ({
+    ...pendingBoarders.slice(0, 5).map((b) => ({
       id: 'act-pending-' + b.id,
       type: 'ADMISSION' as const,
       title: 'নতুন বর্ডার আবেদন জমা পড়েছে',
@@ -262,7 +290,7 @@ export const OwnerDashboardPage: React.FC = () => {
       user_name: b.full_name,
       status: 'PENDING',
     })),
-    ...baseActivities,
+    ...baseActivities.slice(0, 10),
   ]
 
   // Max value for SVG/CSS Chart scaling
@@ -317,7 +345,7 @@ export const OwnerDashboardPage: React.FC = () => {
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-amber-950/70 via-slate-900 to-amber-950/60 border-2 border-amber-500/50 p-5 sm:p-6 shadow-2xl">
           <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-amber-500/30">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-amber-500/30">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20">
                 <ShieldAlert className="w-6 h-6 animate-pulse" />
@@ -337,18 +365,61 @@ export const OwnerDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            <Link
-              to="/boarders"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors self-start md:self-center"
-            >
-              <span>সকল আবেদন দেখুন</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            {/* Quick Search & Pagination Controls (Guarantees Superfast 60 FPS Experience) */}
+            <div className="flex items-center gap-2.5 flex-wrap self-start lg:self-center">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-amber-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="নাম বা মোবাইল..."
+                  value={applicantSearch}
+                  onChange={(e) => {
+                    setApplicantSearch(e.target.value)
+                    setApplicantPage(0)
+                  }}
+                  className="bg-slate-950/90 border border-amber-500/30 rounded-xl pl-8 pr-2.5 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 w-36 sm:w-44 transition-all"
+                />
+              </div>
+
+              {totalApplicantPages > 1 && (
+                <div className="flex items-center gap-1 bg-slate-950/90 border border-amber-500/30 rounded-xl px-2 py-1 text-xs text-amber-300">
+                  <button
+                    type="button"
+                    onClick={() => setApplicantPage((p) => Math.max(0, p - 1))}
+                    disabled={applicantPage === 0}
+                    className="p-1 rounded-lg hover:bg-amber-500/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    title="আগের পেজ"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-[11px] font-mono font-medium px-1">
+                    {applicantPage + 1}/{totalApplicantPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setApplicantPage((p) => Math.min(totalApplicantPages - 1, p + 1))}
+                    disabled={applicantPage >= totalApplicantPages - 1}
+                    className="p-1 rounded-lg hover:bg-amber-500/20 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    title="পরের পেজ"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <Link
+                to="/boarders"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-400 hover:text-amber-300 transition-colors bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/30"
+              >
+                <span>সকল আবেদন</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
 
-          {/* Cards for each pending applicant */}
+          {/* Cards for paginated pending applicants (Lightweight DOM) */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-4">
-            {pendingBoarders.map((applicant) => (
+            {pagedPendingBoarders.map((applicant) => (
               <div
                 key={applicant.id}
                 className="p-4 rounded-2xl bg-slate-950/90 border border-amber-500/30 hover:border-amber-400/60 transition-all space-y-3 shadow-md flex flex-col justify-between"
@@ -360,6 +431,8 @@ export const OwnerDashboardPage: React.FC = () => {
                         <img
                           src={applicant.photo_url}
                           alt={applicant.full_name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-10 h-10 rounded-xl object-cover ring-1 ring-amber-500/40"
                         />
                       ) : (

@@ -302,24 +302,14 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         tomorrow.setDate(tomorrow.getDate() + 1)
         const tomorrowStr = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`
 
-        // 0. Try high-precision authoritative RPC first (bypasses RLS or permission discrepancies)
-        // Strictly for global admin roles; managers must calculate strictly from their assigned flats
-        let rpcKpis: any = null
-        if (!isManager) {
-          try {
-            const { data: rpcData, error: rpcErr } = await supabase.rpc('get_executive_kpis', {
-              p_month: isAll ? 'ALL' : targetMonth,
-            })
-            if (!rpcErr && rpcData && typeof rpcData === 'object') {
-              rpcKpis = rpcData
-            }
-          } catch {
-            // Fall back to direct queries
-          }
-        }
+        // 0. High-precision authoritative RPC executed concurrently in parallel
+        const rpcPromise = !isManager
+          ? supabase.rpc('get_executive_kpis', { p_month: isAll ? 'ALL' : targetMonth })
+          : Promise.resolve({ data: null, error: null } as any)
 
-        // Query live counts in parallel
+        // Query all live metrics concurrently in parallel (single roundtrip)
         const [
+          rpcResult,
           seatsRes,
           chargesRes,
           receiptsRes,
@@ -336,6 +326,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           advancesRes,
           payrollRes,
         ] = await Promise.all([
+          rpcPromise,
           supabase.from('seats').select('id, status, room:rooms(flat_id)'),
           supabase.from('boarder_charges').select('amount, paid_amount, status, due_date, billing_month, boarder_id'),
           supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id').eq('is_void', false),
@@ -365,6 +356,11 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           supabase.from('staff_advances').select('id, amount, disbursed_from_account_id, status, voucher_no, expense_id, advance_date, disbursed_by'),
           supabase.from('payroll_items').select('id, paid_amount, payment_status, disbursed_from_account_id'),
         ])
+
+        let rpcKpis: any = null
+        if (rpcResult && !rpcResult.error && rpcResult.data && typeof rpcResult.data === 'object') {
+          rpcKpis = rpcResult.data
+        }
 
         let seats = seatsRes.data || []
         let rawAllocations = (allocationsRes.data || []) as any[]

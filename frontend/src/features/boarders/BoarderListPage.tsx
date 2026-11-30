@@ -42,6 +42,8 @@ export const BoarderListPage: React.FC = () => {
   const [allocatingBoarderId, setAllocatingBoarderId] = useState<string | null>(null)
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState(false)
   const [noticeTargetBoarder, setNoticeTargetBoarder] = useState<{ id: string; name: string } | null>(null)
+  const [unallocatedPage, setUnallocatedPage] = useState(1)
+  const UNALLOCATED_PER_PAGE = 15
 
   // Single authoritative fetch with React Query caching
   const { data: allBoarders = [], isLoading } = useBoarders({ status: 'ALL' })
@@ -277,6 +279,8 @@ export const BoarderListPage: React.FC = () => {
               <img
                 src={boarder.photo_url}
                 alt={boarder.full_name}
+                loading="lazy"
+                decoding="async"
                 className="w-10 h-10 rounded-xl object-cover ring-1 ring-slate-700"
               />
             ) : (
@@ -876,14 +880,54 @@ export const BoarderListPage: React.FC = () => {
                   </div>
 
                   {!collapsedFlats['UNALLOCATED'] && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        {renderTableHeader()}
-                        <tbody className="divide-y divide-slate-800/60">
-                          {unallocatedBoarders.map((b) => renderBoarderRow(b))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          {renderTableHeader()}
+                          <tbody className="divide-y divide-slate-800/60">
+                            {unallocatedBoarders
+                              .slice(
+                                (unallocatedPage - 1) * UNALLOCATED_PER_PAGE,
+                                unallocatedPage * UNALLOCATED_PER_PAGE
+                              )
+                              .map((b) => renderBoarderRow(b))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {unallocatedBoarders.length > UNALLOCATED_PER_PAGE && (
+                        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-3 bg-slate-900/60 border-t border-amber-500/20 text-xs">
+                          <span className="text-slate-400">
+                            প্রদর্শিত: {(unallocatedPage - 1) * UNALLOCATED_PER_PAGE + 1} -{' '}
+                            {Math.min(unallocatedPage * UNALLOCATED_PER_PAGE, unallocatedBoarders.length)} (মোট {unallocatedBoarders.length} জন)
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setUnallocatedPage((p) => Math.max(1, p - 1))}
+                              disabled={unallocatedPage === 1}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                            >
+                              পূর্ববর্তী
+                            </button>
+                            <span className="px-2 py-1 font-mono text-amber-300">
+                              {unallocatedPage} / {Math.ceil(unallocatedBoarders.length / UNALLOCATED_PER_PAGE)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUnallocatedPage((p) =>
+                                  Math.min(Math.ceil(unallocatedBoarders.length / UNALLOCATED_PER_PAGE), p + 1)
+                                )
+                              }
+                              disabled={unallocatedPage >= Math.ceil(unallocatedBoarders.length / UNALLOCATED_PER_PAGE)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                            >
+                              পরবর্তী
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}

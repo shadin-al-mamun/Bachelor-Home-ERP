@@ -1035,38 +1035,201 @@ export function useBoarders(filters?: BoarderFilters) {
         return result
       }
 
-      // --- When Supabase is configured: Query Real Supabase Database ---
-      let data: any[] | null = null
-
-      // 1. Try authoritative SECURITY DEFINER RPC first (bypasses RLS issues)
-      try {
-        const { data: rpcData, error: rpcError } = await supabase.rpc('get_admin_boarders_list')
-        if (!rpcError && Array.isArray(rpcData) && rpcData.length > 0) {
-          data = rpcData
+      // Helper to convert Bengali digits (০-৯) to English (0-9) and extract clean trailing 10 digits
+      const cleanPhone = (phone?: string | null) => {
+        if (!phone) return ''
+        const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
+        let s = String(phone)
+        for (let i = 0; i < 10; i++) {
+          s = s.replaceAll(bn[i], String(i))
         }
-      } catch {
-        // Fall back to table query
+        const digits = s.replace(/\D/g, '')
+        return digits.length >= 10 ? digits.slice(-10) : digits
       }
 
-      // 1.b Also query public.boarders directly for any pending or unallocated boarders not returned by RPC
-      try {
-        const { data: directPending } = await supabase
-          .from('boarders')
-          .select('*')
-          .eq('status', 'PENDING')
+      const today = new Date().toISOString().slice(0, 10)
 
-        if (directPending && directPending.length > 0) {
-          const knownIds = new Set((data || []).map((b: any) => b.id))
-          const missing = directPending.filter((b: any) => !knownIds.has(b.id))
-          if (missing.length > 0) {
-            data = [...(data || []), ...missing]
+      // =========================================================================
+      // ULTRA-FAST PENDING APPLICATION PIPELINE (LIGHTWEIGHT & CONCURRENT)
+      // When only PENDING applications are requested (Dashboard, Badges, etc.),
+      // bypass the heavy full-hostel allocations tree join entirely.
+      // =========================================================================
+      if (filters?.status === 'PENDING') {
+        const [directPendingRes, applicantProfilesRes, activeAllocsRes] = await Promise.all([
+          supabase
+            .from('boarders')
+            .select('*')
+            .eq('status', 'PENDING')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('profiles')
+            .select('*')
+            .in('role', ['APPLICANT', 'BOARDER'])
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('allocations')
+            .select('id, boarder_id, seat_id, status')
+            .eq('status', 'ACTIVE'),
+        ])
+
+        const directPending = directPendingRes.data || []
+        const applicantProfiles = applicantProfilesRes.data || []
+        const activeAllocs = activeAllocsRes.data || []
+        const allocatedBoarderIds = new Set<string>()
+
+        activeAllocs.forEach((a: any) => {
+          if (a.boarder_id) allocatedBoarderIds.add(a.boarder_id)
+        })
+
+        // Filter out any boarders who already have an active seat allocation
+        const pendingList: BoarderWithRelations[] = directPending
+          .filter((b: any) => !allocatedBoarderIds.has(b.id) && (!b.user_id || !allocatedBoarderIds.has(b.user_id)))
+          .map((b: any) => ({
+            ...b,
+            active_allocation: null,
+            charges: [],
+            allocation_history: [],
+          }))
+
+        const knownBoarderIds = new Set(pendingList.map((b: any) => b.id))
+        const knownUserIds = new Set(pendingList.map((b: any) => b.user_id).filter(Boolean))
+        const knownPhones = new Set(pendingList.map((b: any) => cleanPhone(b.phone_number)).filter(Boolean))
+        const knownEmails = new Set(pendingList.map((b: any) => (b.email ? b.email.toLowerCase().trim() : '')).filter(Boolean))
+
+        // Merge unallocated applicant profiles
+        applicantProfiles.forEach((p: any) => {
+          const pPhone = cleanPhone(p.phone_number)
+          const pEmail = p.email ? p.email.toLowerCase().trim() : ''
+
+          if (
+            knownBoarderIds.has(p.id) ||
+            (p.id && knownUserIds.has(p.id)) ||
+            (pPhone && knownPhones.has(pPhone)) ||
+            (pEmail && knownEmails.has(pEmail)) ||
+            allocatedBoarderIds.has(p.id)
+          ) {
+            return
           }
+
+          const isApproved = p.role === 'BOARDER'
+          pendingList.push({
+            id: p.id,
+            user_id: p.id,
+            boarder_code: 'APP-' + p.id.slice(0, 6).toUpperCase(),
+            full_name: p.full_name || (isApproved ? 'অনুমোদিত বোর্ডার' : 'নতুন আবেদনকারী'),
+            phone_number: p.phone_number || '',
+            email: p.email,
+            photo_url: p.avatar_url || p.photo_url || undefined,
+            nid_document_url: p.nid_document_url || undefined,
+            nid_passport_number: p.nid_passport_number || undefined,
+            institution: p.institution || undefined,
+            department: p.department || undefined,
+            student_id: p.student_id || undefined,
+            session: p.session || undefined,
+            guardian_name: p.guardian_name || 'অভিভাবক (প্রোফাইল)',
+            guardian_phone: p.guardian_phone || p.phone_number || '',
+            guardian_relation: p.guardian_relation || 'অভিভাবক',
+            present_address: p.present_address || '',
+            permanent_address: p.permanent_address || 'ঠিকানা অপেক্ষমান',
+            admission_date: p.created_at ? p.created_at.split('T')[0] : today,
+            status: 'PENDING',
+            remarks: isApproved
+              ? (p.remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।')
+              : (p.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।'),
+            created_at: p.created_at,
+            updated_at: p.updated_at,
+            active_allocation: null,
+            charges: [],
+            allocation_history: [],
+          })
+        })
+
+        if (filters?.search && filters.search.trim()) {
+          const q = filters.search.toLowerCase().trim()
+          return pendingList.filter(
+            (b) =>
+              b.full_name?.toLowerCase().includes(q) ||
+              b.phone_number?.includes(q) ||
+              b.boarder_code?.toLowerCase().includes(q) ||
+              (b.institution && b.institution.toLowerCase().includes(q))
+          )
         }
-      } catch (directErr) {
-        console.warn('Direct pending boarders query failed:', directErr)
+
+        return pendingList
       }
 
-      // 2. Direct table query if RPC not yet migrated or returned empty
+      // --- GENERAL HOSTEL BOARDERS PIPELINE: RUN QUERIES IN PARALLEL ---
+      const [
+        rpcRes,
+        directPendingRes,
+        directAllocsRes,
+        applicantProfilesRes,
+        staffProfilesRes,
+      ] = await Promise.all([
+        supabase.rpc('get_admin_boarders_list'),
+        supabase.from('boarders').select('*').eq('status', 'PENDING'),
+        supabase
+          .from('allocations')
+          .select(`
+            id,
+            boarder_id,
+            seat_id,
+            monthly_rent,
+            security_deposit,
+            start_date,
+            end_date,
+            status,
+            cancellation_reason,
+            created_at,
+            boarder:boarders(
+              id,
+              full_name,
+              phone_number,
+              email,
+              user_id,
+              status
+            ),
+            seat:seats(
+              id,
+              seat_code,
+              seat_name,
+              default_rent,
+              room:rooms(
+                id,
+                room_code,
+                name,
+                flat:flats(
+                  id,
+                  flat_code,
+                  name,
+                  floor_number,
+                  building:buildings(id, name)
+                )
+              )
+            )
+          `)
+          .eq('status', 'ACTIVE')
+          .order('created_at', { ascending: false }),
+        supabase.from('profiles').select('*').in('role', ['APPLICANT', 'BOARDER']),
+        supabase.from('profiles').select('id').in('role', STAFF_ROLES),
+      ])
+
+      let data: any[] | null = null
+      if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
+        data = rpcRes.data
+      }
+
+      // Merge pending boarders
+      const directPending = directPendingRes.data || []
+      if (directPending.length > 0) {
+        const knownIds = new Set((data || []).map((b: any) => b.id))
+        const missing = directPending.filter((b: any) => !knownIds.has(b.id))
+        if (missing.length > 0) {
+          data = [...(data || []), ...missing]
+        }
+      }
+
+      // Fallback query if RPC was empty
       if (!data) {
         let query = supabase
           .from('boarders')
@@ -1109,109 +1272,15 @@ export function useBoarders(filters?: BoarderFilters) {
         }
 
         const res = await query
-        if (res.error) {
-          console.warn('Supabase deep boarders fetch error, falling back to simple select:', res.error.message)
-          let simpleQuery = supabase
-            .from('boarders')
-            .select('*')
-            .order('created_at', { ascending: false })
-
-          if (filters?.search && filters.search.trim()) {
-            const q = filters.search.trim()
-            simpleQuery = simpleQuery.or(`full_name.ilike.%${q}%,phone_number.ilike.%${q}%,boarder_code.ilike.%${q}%`)
-          }
-          const simpleRes = await simpleQuery
-          if (simpleRes.error) {
-            console.error('Supabase boarders fetch error:', simpleRes.error.message)
-            data = []
-          } else {
-            data = simpleRes.data
-          }
-        } else {
-          data = res.data
-        }
+        data = res.data || []
       }
 
-      // Fetch staff user IDs separately so administrative staff are NEVER shown as boarders
       let staffUserIds = new Set<string>()
-      try {
-        const { data: staffProfiles } = await supabase
-          .from('profiles')
-          .select('id')
-          .in('role', STAFF_ROLES)
-        if (staffProfiles) {
-          staffProfiles.forEach((p: any) => staffUserIds.add(p.id))
-        }
-      } catch {
-        // Ignore
+      if (staffProfilesRes.data) {
+        staffProfilesRes.data.forEach((p: any) => staffUserIds.add(p.id))
       }
 
-      // Helper to convert Bengali digits (০-৯) to English (0-9) and extract clean trailing 10 digits
-      const cleanPhone = (phone?: string | null) => {
-        if (!phone) return ''
-        const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
-        let s = String(phone)
-        for (let i = 0; i < 10; i++) {
-          s = s.replaceAll(bn[i], String(i))
-        }
-        const digits = s.replace(/\D/g, '')
-        return digits.length >= 10 ? digits.slice(-10) : digits
-      }
-
-      const today = new Date().toISOString().slice(0, 10)
-
-      // 1.c Authoritative allocations pre-fetch: Query ALL active or upcoming allocations across the hostel
-      let directAllocs: any[] = []
-      try {
-        const { data: allocs } = await supabase
-          .from('allocations')
-          .select(`
-            id,
-            boarder_id,
-            seat_id,
-            monthly_rent,
-            security_deposit,
-            start_date,
-            end_date,
-            status,
-            cancellation_reason,
-            created_at,
-            boarder:boarders(
-              id,
-              full_name,
-              phone_number,
-              email,
-              user_id,
-              status
-            ),
-            seat:seats(
-              id,
-              seat_code,
-              seat_name,
-              default_rent,
-              room:rooms(
-                id,
-                room_code,
-                name,
-                flat:flats(
-                  id,
-                  flat_code,
-                  name,
-                  floor_number,
-                  building:buildings(id, name)
-                )
-              )
-            )
-          `)
-          .eq('status', 'ACTIVE')
-          .order('created_at', { ascending: false })
-
-        if (allocs && allocs.length > 0) {
-          directAllocs = allocs
-        }
-      } catch (allocErr) {
-        console.warn('Direct allocations lookup failed:', allocErr)
-      }
+      let directAllocs: any[] = directAllocsRes.data || []
 
       const allocsByBoarderId = new Map<string, any[]>()
       const allocsByUserId = new Map<string, any[]>()
@@ -1275,10 +1344,7 @@ export function useBoarders(filters?: BoarderFilters) {
       let pendingFromProfiles: BoarderWithRelations[] = []
 
       try {
-        const { data: applicantProfiles } = await supabase
-          .from('profiles')
-          .select('*')
-          .in('role', ['APPLICANT', 'BOARDER'])
+        const applicantProfiles = applicantProfilesRes?.data || []
 
         if (applicantProfiles && applicantProfiles.length > 0) {
           applicantProfiles.forEach((p: any) => {
