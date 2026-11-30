@@ -1147,8 +1147,25 @@ export function useBoarders(filters?: BoarderFilters) {
         // Ignore
       }
 
+      // Helper for clean phone number comparison (extracts trailing 10 digits)
+      const cleanPhone = (phone?: string | null) => {
+        if (!phone) return ''
+        const digits = phone.replace(/\D/g, '')
+        return digits.length >= 10 ? digits.slice(-10) : digits
+      }
+
+      // Safe background auto-heal helper
+      const safeBackgroundHeal = async (op: Promise<any> | PromiseLike<any>) => {
+        try {
+          await op
+        } catch {
+          // Ignore background auto-heal errors
+        }
+      }
+
       // Also fetch any newly self-registered applicants or approved boarders without records from public.profiles
       let pendingFromProfiles: BoarderWithRelations[] = []
+
       try {
         const { data: applicantProfiles } = await supabase
           .from('profiles')
@@ -1156,44 +1173,71 @@ export function useBoarders(filters?: BoarderFilters) {
           .in('role', ['APPLICANT', 'BOARDER'])
 
         if (applicantProfiles && applicantProfiles.length > 0) {
-          const existingUserIds = new Set((data || []).map((b: any) => b.user_id).filter(Boolean))
-          const existingIds = new Set((data || []).map((b: any) => b.id).filter(Boolean))
-          const existingEmails = new Set((data || []).map((b: any) => b.email?.toLowerCase()).filter(Boolean))
-
           applicantProfiles.forEach((p: any) => {
-            if (!existingUserIds.has(p.id) && !existingIds.has(p.id) && !existingEmails.has(p.email?.toLowerCase())) {
-              const isApproved = p.role === 'BOARDER'
-              pendingFromProfiles.push({
-                id: p.id,
-                user_id: p.id,
-                boarder_code: 'APP-' + p.id.slice(0, 6).toUpperCase(),
-                full_name: p.full_name || (isApproved ? 'অনুমোদিত বোর্ডার' : 'নতুন আবেদনকারী'),
-                phone_number: p.phone_number || '',
-                email: p.email,
-                photo_url: p.avatar_url || p.photo_url || undefined,
-                nid_document_url: p.nid_document_url || undefined,
-                nid_passport_number: p.nid_passport_number || undefined,
-                institution: p.institution || undefined,
-                department: p.department || undefined,
-                student_id: p.student_id || undefined,
-                session: p.session || undefined,
-                guardian_name: p.guardian_name || 'অভিভাবক (প্রোফাইল)',
-                guardian_phone: p.guardian_phone || p.phone_number || '',
-                guardian_relation: p.guardian_relation || 'অভিভাবক',
-                present_address: p.present_address || '',
-                permanent_address: p.permanent_address || 'ঠিকানা অপেক্ষমান',
-                admission_date: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
-                status: 'PENDING',
-                remarks: isApproved
-                  ? (p.remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।')
-                  : (p.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।'),
-                created_at: p.created_at,
-                updated_at: p.updated_at,
-                active_allocation: null,
-                charges: [],
-                allocation_history: [],
-              })
+            const pPhone = cleanPhone(p.phone_number)
+            const pEmail = p.email ? p.email.toLowerCase().trim() : ''
+
+            // Check if profile belongs to an existing boarder
+            const matchingBoarder = (data || []).find((b: any) =>
+              (b.user_id && b.user_id === p.id) ||
+              (b.id && b.id === p.id) ||
+              (pEmail && b.email && b.email.toLowerCase().trim() === pEmail) ||
+              (pPhone && cleanPhone(b.phone_number) === pPhone)
+            )
+
+            if (matchingBoarder) {
+              // Self-heal: Link user_id if missing on existing boarder
+              if (!matchingBoarder.user_id) {
+                matchingBoarder.user_id = p.id
+                safeBackgroundHeal(
+                  supabase
+                    .from('boarders')
+                    .update({ user_id: p.id, updated_at: new Date().toISOString() })
+                    .eq('id', matchingBoarder.id)
+                )
+              }
+              // Enrich boarder photo/email if missing
+              if (!matchingBoarder.photo_url && (p.avatar_url || p.photo_url)) {
+                matchingBoarder.photo_url = p.avatar_url || p.photo_url
+              }
+              if (!matchingBoarder.email && p.email) {
+                matchingBoarder.email = p.email
+              }
+              return
             }
+
+            // Genuinely unallocated profile candidate
+            const isApproved = p.role === 'BOARDER'
+            pendingFromProfiles.push({
+              id: p.id,
+              user_id: p.id,
+              boarder_code: 'APP-' + p.id.slice(0, 6).toUpperCase(),
+              full_name: p.full_name || (isApproved ? 'অনুমোদিত বোর্ডার' : 'নতুন আবেদনকারী'),
+              phone_number: p.phone_number || '',
+              email: p.email,
+              photo_url: p.avatar_url || p.photo_url || undefined,
+              nid_document_url: p.nid_document_url || undefined,
+              nid_passport_number: p.nid_passport_number || undefined,
+              institution: p.institution || undefined,
+              department: p.department || undefined,
+              student_id: p.student_id || undefined,
+              session: p.session || undefined,
+              guardian_name: p.guardian_name || 'অভিভাবক (প্রোফাইল)',
+              guardian_phone: p.guardian_phone || p.phone_number || '',
+              guardian_relation: p.guardian_relation || 'অভিভাবক',
+              present_address: p.present_address || '',
+              permanent_address: p.permanent_address || 'ঠিকানা অপেক্ষমান',
+              admission_date: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
+              status: 'PENDING',
+              remarks: isApproved
+                ? (p.remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।')
+                : (p.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।'),
+              created_at: p.created_at,
+              updated_at: p.updated_at,
+              active_allocation: null,
+              charges: [],
+              allocation_history: [],
+            })
           })
         }
       } catch (err) {
@@ -1202,17 +1246,21 @@ export function useBoarders(filters?: BoarderFilters) {
 
       const today = new Date().toISOString().slice(0, 10)
 
-      // Direct allocations check: If any active or notice-pending boarder has active_allocation == null,
-      // load from public.allocations to guarantee departure notice / pre-booked seats are NEVER lost
-      const activeBoardersWithoutSeat = (data || []).filter(
-        (b: any) =>
-          (b.status === 'ACTIVE' || (b.leaving_date && b.leaving_date >= today)) &&
-          (!b.active_allocation || !b.active_allocation.seat)
-      )
+      // Direct allocations check: Query allocations for ANY boarder or profile without a confirmed seat
+      const candidateBoarderIds = new Set<string>()
+      ;(data || []).forEach((b: any) => {
+        if (!b.active_allocation || !b.active_allocation.seat) {
+          if (b.id) candidateBoarderIds.add(b.id)
+          if (b.user_id) candidateBoarderIds.add(b.user_id)
+        }
+      })
+      pendingFromProfiles.forEach((p: any) => {
+        if (p.id) candidateBoarderIds.add(p.id)
+        if (p.user_id) candidateBoarderIds.add(p.user_id)
+      })
 
-      if (activeBoardersWithoutSeat.length > 0) {
+      if (candidateBoarderIds.size > 0) {
         try {
-          const boarderIds = activeBoardersWithoutSeat.map((b: any) => b.id)
           const { data: directAllocs } = await supabase
             .from('allocations')
             .select(`
@@ -1245,7 +1293,8 @@ export function useBoarders(filters?: BoarderFilters) {
                 )
               )
             `)
-            .in('boarder_id', boarderIds)
+            .in('boarder_id', Array.from(candidateBoarderIds))
+            .eq('status', 'ACTIVE')
             .order('created_at', { ascending: false })
 
           if (directAllocs && directAllocs.length > 0) {
@@ -1257,21 +1306,71 @@ export function useBoarders(filters?: BoarderFilters) {
               allocsByBoarder.get(a.boarder_id)!.push(a)
             })
 
+            // 1. Attach direct allocations to existing boarders
             data = (data || []).map((b: any) => {
-              if (allocsByBoarder.has(b.id)) {
-                const bAllocs = allocsByBoarder.get(b.id)!
+              const matchedAllocs =
+                allocsByBoarder.get(b.id) ||
+                (b.user_id ? allocsByBoarder.get(b.user_id) : null)
+
+              if (matchedAllocs && matchedAllocs.length > 0) {
                 const existing = b.active_allocation
                   ? Array.isArray(b.active_allocation)
                     ? b.active_allocation
                     : [b.active_allocation]
                   : []
+
+                // Auto-heal status and remarks in memory and DB
+                b.status = 'ACTIVE'
+                if (b.remarks?.includes('সিট বরাদ্দের অপেক্ষায়') || b.remarks?.includes('অনুমোদিত')) {
+                  b.remarks = 'সিট বরাদ্দ সম্পন্ন'
+                }
+                safeBackgroundHeal(
+                  supabase
+                    .from('boarders')
+                    .update({
+                      status: 'ACTIVE',
+                      remarks: 'সিট বরাদ্দ সম্পন্ন',
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', b.id)
+                )
+
                 return {
                   ...b,
-                  active_allocation: [...existing, ...bAllocs],
+                  status: 'ACTIVE',
+                  active_allocation: [...existing, ...matchedAllocs],
                 }
               }
               return b
             })
+
+            // 2. If any profile in pendingFromProfiles was allocated a seat directly,
+            // promote it to active boarder and remove from pending!
+            const allocatedProfiles: BoarderWithRelations[] = []
+            pendingFromProfiles = pendingFromProfiles.filter((p: any) => {
+              const pAllocs = allocsByBoarder.get(p.id) || (p.user_id ? allocsByBoarder.get(p.user_id) : null)
+              if (pAllocs && pAllocs.length > 0) {
+                allocatedProfiles.push({
+                  ...p,
+                  status: 'ACTIVE',
+                  remarks: 'সিট বরাদ্দ সম্পন্ন',
+                  active_allocation: pAllocs,
+                })
+                // Auto-heal profile in DB
+                safeBackgroundHeal(
+                  supabase
+                    .from('profiles')
+                    .update({ role: 'BOARDER', remarks: 'সিট বরাদ্দ সম্পন্ন', updated_at: new Date().toISOString() })
+                    .eq('id', p.id)
+                )
+                return false // Remove from pending list
+              }
+              return true
+            })
+
+            if (allocatedProfiles.length > 0) {
+              data = [...(data || []), ...allocatedProfiles]
+            }
           }
         } catch (allocErr) {
           console.warn('Direct allocations lookup failed:', allocErr)
@@ -1292,14 +1391,20 @@ export function useBoarders(filters?: BoarderFilters) {
 
         const activeAlloc = resolvedStatus === 'LEFT' ? null : resolveBoarderActiveAllocation(b.active_allocation, today)
 
-        // If the boarder has an active allocation today (or scheduled future departure notice), ensure status is ACTIVE
-        if (activeAlloc && (!activeAlloc.end_date || activeAlloc.end_date >= today) && resolvedStatus !== 'ACTIVE') {
+        // If the boarder has an active or upcoming allocation, strictly enforce status is ACTIVE!
+        if (activeAlloc && (!activeAlloc.end_date || activeAlloc.end_date >= today)) {
           resolvedStatus = 'ACTIVE'
+        }
+
+        let resolvedRemarks = b.remarks
+        if (activeAlloc && (resolvedRemarks?.includes('সিট বরাদ্দের অপেক্ষায়') || resolvedRemarks?.includes('অনুমোদিত'))) {
+          resolvedRemarks = 'সিট বরাদ্দ সম্পন্ন'
         }
 
         return {
           ...b,
           status: resolvedStatus,
+          remarks: resolvedRemarks,
           active_allocation: activeAlloc,
         }
       })

@@ -43,6 +43,7 @@ export function useAllocateSeatMutation() {
       }
 
       let effectiveBoarderId = params.boarderId
+      let profileRow: any = null
 
       // 1. Prepare boarder: look up by boarders.id OR boarders.user_id to ensure real boarder ID is resolved
       try {
@@ -54,11 +55,12 @@ export function useAllocateSeatMutation() {
 
         if (!existingBoarder) {
           // Check if boarderId matches a profile ID (applicant registered via Auth/profiles)
-          const { data: profileRow } = await supabase
+          const { data: foundProf } = await supabase
             .from('profiles')
             .select('*')
             .eq('id', effectiveBoarderId)
             .maybeSingle()
+          profileRow = foundProf
 
           if (profileRow) {
             // Check by email or phone in boarders to avoid duplicate row
@@ -101,16 +103,22 @@ export function useAllocateSeatMutation() {
 
         if (existingBoarder) {
           effectiveBoarderId = existingBoarder.id
+          const targetUserId =
+            profileRow?.id ||
+            existingBoarder.user_id ||
+            (params.boarderId !== existingBoarder.id ? params.boarderId : null)
+
           await supabase
             .from('boarders')
             .update({
               status: 'ACTIVE',
+              user_id: targetUserId || existingBoarder.user_id,
+              remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
               admission_date: params.startDate || new Date().toISOString().slice(0, 10),
               updated_at: new Date().toISOString(),
             })
             .eq('id', existingBoarder.id)
 
-          const targetUserId = existingBoarder.user_id || effectiveBoarderId
           if (targetUserId) {
             const { data: userProf } = await supabase
               .from('profiles')
@@ -121,7 +129,11 @@ export function useAllocateSeatMutation() {
             if (!userProf || !['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'STAFF', 'COOK', 'CLEANER'].includes(userProf.role)) {
               await supabase
                 .from('profiles')
-                .update({ role: 'BOARDER', updated_at: new Date().toISOString() })
+                .update({
+                  role: 'BOARDER',
+                  remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
+                  updated_at: new Date().toISOString(),
+                })
                 .eq('id', targetUserId)
             }
 
@@ -270,11 +282,12 @@ export function useAllocateSeatMutation() {
           .update({ status: 'OCCUPIED', updated_at: new Date().toISOString() })
           .eq('id', params.seatId)
 
-        // Ensure boarder status is ACTIVE
+        // Ensure boarder status is ACTIVE and remarks are cleared
         await supabase
           .from('boarders')
           .update({
             status: 'ACTIVE',
+            remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
             admission_date: params.startDate || new Date().toISOString().slice(0, 10),
             updated_at: new Date().toISOString(),
           })
@@ -373,10 +386,12 @@ export function useAllocateSeatMutation() {
       queryClient.invalidateQueries({ queryKey: ['accommodation'] })
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['applicants'] })
       queryClient.invalidateQueries({ queryKey: ['receipts'] })
       queryClient.invalidateQueries({ queryKey: ['boarder-dues'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['owner_dashboard'] })
     },
   })
 }

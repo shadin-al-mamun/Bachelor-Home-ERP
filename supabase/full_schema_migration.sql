@@ -6022,7 +6022,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 GRANT EXECUTE ON FUNCTION public.fn_expire_past_departure_notices() TO authenticated, anon, service_role;
 
 
--- 2. UPDATE get_admin_boarders_list() TO RELIABLY RETURN FUTURE DEPARTURE ALLOCATIONS
+-- 2. UPDATE get_admin_boarders_list() TO RELIABLY RETURN FUTURE DEPARTURE ALLOCATIONS & STRICT ACTIVE STATUS
 CREATE OR REPLACE FUNCTION public.get_admin_boarders_list()
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -6046,9 +6046,44 @@ BEGIN
         SELECT COALESCE(jsonb_agg(b_data), '[]'::jsonb) INTO v_result
         FROM (
             SELECT 
-                b.*,
-                (
-                    SELECT jsonb_build_object(
+                b.id,
+                b.user_id,
+                b.boarder_code,
+                b.full_name,
+                b.phone_number,
+                b.email,
+                b.photo_url,
+                b.nid_document_url,
+                b.nid_passport_number,
+                b.student_id,
+                b.institution,
+                b.department,
+                b.session,
+                b.guardian_name,
+                b.guardian_phone,
+                b.guardian_relation,
+                b.present_address,
+                b.permanent_address,
+                b.emergency_contact,
+                b.admission_date,
+                b.leaving_date,
+                CASE 
+                    WHEN alloc_query.id IS NOT NULL THEN 'ACTIVE'::public.boarder_status
+                    ELSE b.status
+                END AS status,
+                CASE 
+                    WHEN alloc_query.id IS NOT NULL AND (b.remarks LIKE '%সিট বরাদ্দের অপেক্ষায়%' OR b.remarks LIKE '%অনুমোদন%') 
+                        THEN 'সিট বরাদ্দ সম্পন্ন'
+                    ELSE b.remarks
+                END AS remarks,
+                b.created_at,
+                b.updated_at,
+                alloc_query.active_allocation
+            FROM public.boarders b
+            LEFT JOIN LATERAL (
+                SELECT 
+                    a.id,
+                    jsonb_build_object(
                         'id', a.id,
                         'boarder_id', a.boarder_id,
                         'seat_id', a.seat_id,
@@ -6075,39 +6110,39 @@ BEGIN
                                 )
                             )
                         )
+                    ) AS active_allocation
+                FROM public.allocations a
+                JOIN public.seats s ON a.seat_id = s.id
+                JOIN public.rooms r ON s.room_id = r.id
+                JOIN public.flats fl ON r.flat_id = fl.id
+                LEFT JOIN public.buildings bld ON fl.building_id = bld.id
+                WHERE (a.boarder_id = b.id OR (b.user_id IS NOT NULL AND a.boarder_id = b.user_id))
+                  AND (
+                    -- Current active occupant (including scheduled future departure notice)
+                    (
+                      (a.status = 'ACTIVE' OR (a.end_date IS NOT NULL AND a.end_date >= v_today))
+                      AND (a.start_date IS NULL OR a.start_date <= v_today)
+                      AND (a.end_date IS NULL OR a.end_date >= v_today)
                     )
-                    FROM public.allocations a
-                    JOIN public.seats s ON a.seat_id = s.id
-                    JOIN public.rooms r ON s.room_id = r.id
-                    JOIN public.flats fl ON r.flat_id = fl.id
-                    LEFT JOIN public.buildings bld ON fl.building_id = bld.id
-                    WHERE a.boarder_id = b.id
-                      AND (
-                        -- Current active occupant (including scheduled future departure notice)
-                        (
-                          (a.status = 'ACTIVE' OR (a.end_date IS NOT NULL AND a.end_date >= v_today))
-                          AND (a.start_date IS NULL OR a.start_date <= v_today)
-                          AND (a.end_date IS NULL OR a.end_date >= v_today)
-                        )
-                        OR
-                        -- Upcoming advance booking (starts in future)
-                        (
-                          a.start_date > v_today 
-                          AND a.status NOT IN ('CANCELLED', 'ENDED')
-                        )
-                      )
-                      AND fl.id IN (SELECT flat_id FROM public.user_flat_assignments WHERE user_id = v_user_id)
-                    ORDER BY 
-                      CASE 
-                        WHEN (a.start_date IS NULL OR a.start_date <= v_today) AND (a.end_date IS NULL OR a.end_date >= v_today) THEN 1
-                        WHEN a.start_date > v_today THEN 2
-                        ELSE 3
-                      END,
-                      a.created_at DESC
-                    LIMIT 1
-                ) AS active_allocation
-            FROM public.boarders b
+                    OR
+                    -- Upcoming advance booking (starts in future)
+                    (
+                      a.start_date > v_today 
+                      AND a.status NOT IN ('CANCELLED', 'ENDED')
+                    )
+                  )
+                  AND fl.id IN (SELECT flat_id FROM public.user_flat_assignments WHERE user_id = v_user_id)
+                ORDER BY 
+                  CASE 
+                    WHEN (a.start_date IS NULL OR a.start_date <= v_today) AND (a.end_date IS NULL OR a.end_date >= v_today) THEN 1
+                    WHEN a.start_date > v_today THEN 2
+                    ELSE 3
+                  END,
+                  a.created_at DESC
+                LIMIT 1
+            ) alloc_query ON TRUE
             WHERE b.status = 'PENDING'
+               OR alloc_query.id IS NOT NULL
                OR b.id IN (
                     SELECT a2.boarder_id FROM public.allocations a2
                     JOIN public.seats s2 ON a2.seat_id = s2.id
@@ -6124,9 +6159,44 @@ BEGIN
     SELECT COALESCE(jsonb_agg(b_data), '[]'::jsonb) INTO v_result
     FROM (
         SELECT 
-            b.*,
-            (
-                SELECT jsonb_build_object(
+            b.id,
+            b.user_id,
+            b.boarder_code,
+            b.full_name,
+            b.phone_number,
+            b.email,
+            b.photo_url,
+            b.nid_document_url,
+            b.nid_passport_number,
+            b.student_id,
+            b.institution,
+            b.department,
+            b.session,
+            b.guardian_name,
+            b.guardian_phone,
+            b.guardian_relation,
+            b.present_address,
+            b.permanent_address,
+            b.emergency_contact,
+            b.admission_date,
+            b.leaving_date,
+            CASE 
+                WHEN alloc_query.id IS NOT NULL THEN 'ACTIVE'::public.boarder_status
+                ELSE b.status
+            END AS status,
+            CASE 
+                WHEN alloc_query.id IS NOT NULL AND (b.remarks LIKE '%সিট বরাদ্দের অপেক্ষায়%' OR b.remarks LIKE '%অনুমোদন%') 
+                    THEN 'সিট বরাদ্দ সম্পন্ন'
+                ELSE b.remarks
+            END AS remarks,
+            b.created_at,
+            b.updated_at,
+            alloc_query.active_allocation
+        FROM public.boarders b
+        LEFT JOIN LATERAL (
+            SELECT 
+                a.id,
+                jsonb_build_object(
                     'id', a.id,
                     'boarder_id', a.boarder_id,
                     'seat_id', a.seat_id,
@@ -6153,37 +6223,36 @@ BEGIN
                             )
                         )
                     )
+                ) AS active_allocation
+            FROM public.allocations a
+            JOIN public.seats s ON a.seat_id = s.id
+            JOIN public.rooms r ON s.room_id = r.id
+            JOIN public.flats fl ON r.flat_id = fl.id
+            LEFT JOIN public.buildings bld ON fl.building_id = bld.id
+            WHERE (a.boarder_id = b.id OR (b.user_id IS NOT NULL AND a.boarder_id = b.user_id))
+              AND (
+                -- Current active occupant (including scheduled future departure notice)
+                (
+                  (a.status = 'ACTIVE' OR (a.end_date IS NOT NULL AND a.end_date >= v_today))
+                  AND (a.start_date IS NULL OR a.start_date <= v_today)
+                  AND (a.end_date IS NULL OR a.end_date >= v_today)
                 )
-                FROM public.allocations a
-                JOIN public.seats s ON a.seat_id = s.id
-                JOIN public.rooms r ON s.room_id = r.id
-                JOIN public.flats fl ON r.flat_id = fl.id
-                LEFT JOIN public.buildings bld ON fl.building_id = bld.id
-                WHERE a.boarder_id = b.id
-                  AND (
-                    -- Current active occupant (including scheduled future departure notice)
-                    (
-                      (a.status = 'ACTIVE' OR (a.end_date IS NOT NULL AND a.end_date >= v_today))
-                      AND (a.start_date IS NULL OR a.start_date <= v_today)
-                      AND (a.end_date IS NULL OR a.end_date >= v_today)
-                    )
-                    OR
-                    -- Upcoming advance booking (starts in future)
-                    (
-                      a.start_date > v_today 
-                      AND a.status NOT IN ('CANCELLED', 'ENDED')
-                    )
-                  )
-                ORDER BY 
-                  CASE 
-                    WHEN (a.start_date IS NULL OR a.start_date <= v_today) AND (a.end_date IS NULL OR a.end_date >= v_today) THEN 1
-                    WHEN a.start_date > v_today THEN 2
-                    ELSE 3
-                  END,
-                  a.created_at DESC
-                    LIMIT 1
-            ) AS active_allocation
-        FROM public.boarders b
+                OR
+                -- Upcoming advance booking (starts in future)
+                (
+                  a.start_date > v_today 
+                  AND a.status NOT IN ('CANCELLED', 'ENDED')
+                )
+              )
+            ORDER BY 
+              CASE 
+                WHEN (a.start_date IS NULL OR a.start_date <= v_today) AND (a.end_date IS NULL OR a.end_date >= v_today) THEN 1
+                WHEN a.start_date > v_today THEN 2
+                ELSE 3
+              END,
+              a.created_at DESC
+            LIMIT 1
+        ) alloc_query ON TRUE
         ORDER BY b.created_at DESC
     ) b_data;
 
