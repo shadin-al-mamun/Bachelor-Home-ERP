@@ -59,7 +59,7 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         .then((url) => {
           if (url) setPhotoUrl(url)
         })
-        .catch(() => {})
+        .catch(() => { })
 
       // 2. Resolve applicant NID document
       setIsLoadingDoc(true)
@@ -196,11 +196,10 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         {/* Status Message */}
         {feedbackMsg && (
           <div
-            className={`p-4 rounded-xl border flex items-center gap-3 text-sm animate-fade-in ${
-              feedbackMsg.type === 'success'
-                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-                : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
-            }`}
+            className={`p-4 rounded-xl border flex items-center gap-3 text-sm animate-fade-in ${feedbackMsg.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+              : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+              }`}
           >
             {feedbackMsg.type === 'success' ? (
               <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
@@ -407,8 +406,8 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
                   </div>
                 ) : docUrl ? (
                   docUrl.startsWith('data:application/pdf') ||
-                  docUrl.includes('.pdf') ||
-                  applicant.nid_document_url?.toLowerCase().endsWith('.pdf') ? (
+                    docUrl.includes('.pdf') ||
+                    applicant.nid_document_url?.toLowerCase().endsWith('.pdf') ? (
                     <div className="flex flex-col items-center justify-center p-6 text-center space-y-3">
                       <div className="w-12 h-12 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center border border-rose-500/20">
                         <FileText className="w-6 h-6" />

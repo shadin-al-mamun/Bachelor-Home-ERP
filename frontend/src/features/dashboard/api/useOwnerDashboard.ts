@@ -787,6 +787,8 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         let countTomorrow = 0
 
         // Calculate today's resident meals: Opt-Out policy, breakfast = 0.5, lunch = 1.0, dinner = 1.0
+        // Strictly counts boarders who have an active allocation effective today (start_date <= todayStr).
+        // Future allocations (e.g. starting next month) are NOT seated yet and produce 0 meals today.
         if (residentBoarderIdsToday.length > 0) {
           for (const bId of residentBoarderIdsToday) {
             const todaySel = todaySelMap.get(bId)
@@ -797,17 +799,10 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
               countToday += 2.5
             }
           }
-        } else if (!isManager && occupiedSeats > 0) {
-          let turnedOffToday = 0
-          for (const s of (mealsTodayRes.data || [])) {
-            if (!s.breakfast) turnedOffToday += 0.5
-            if (!s.lunch) turnedOffToday += 1.0
-            if (!s.dinner) turnedOffToday += 1.0
-          }
-          countToday = Math.max(0, occupiedSeats * 2.5 - turnedOffToday)
         }
 
         // Calculate tomorrow's resident meals: Opt-Out policy, breakfast = 0.5, lunch = 1.0, dinner = 1.0
+        // Strictly counts boarders who have an active allocation effective tomorrow (start_date <= tomorrowStr).
         if (residentBoarderIdsTomorrow.length > 0) {
           for (const bId of residentBoarderIdsTomorrow) {
             const tomorrowSel = tomorrowSelMap.get(bId)
@@ -818,14 +813,6 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
               countTomorrow += 2.5
             }
           }
-        } else if (!isManager && occupiedSeats > 0) {
-          let turnedOffTomorrow = 0
-          for (const s of (mealsTomorrowRes.data || [])) {
-            if (!s.breakfast) turnedOffTomorrow += 0.5
-            if (!s.lunch) turnedOffTomorrow += 1.0
-            if (!s.dinner) turnedOffTomorrow += 1.0
-          }
-          countTomorrow = Math.max(0, occupiedSeats * 2.5 - turnedOffTomorrow)
         }
 
         // Add confirmed guest meal bookings (Breakfast = 0.5, Lunch/Dinner = 1.0)
@@ -843,7 +830,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         countToday = Math.round(countToday * 10) / 10
         countTomorrow = Math.round(countTomorrow * 10) / 10
 
-        const maxPossibleMealsToday = (effectiveResidentsToday || (isManager ? 0 : occupiedSeats)) * 2.5
+        const maxPossibleMealsToday = effectiveResidentsToday * 2.5
         const mealAttendanceRate = maxPossibleMealsToday > 0
           ? Math.min(100, Math.round((countToday / maxPossibleMealsToday) * 1000) / 10)
           : (effectiveResidentsToday > 0 && countToday > 0 ? 100 : 0)

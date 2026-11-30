@@ -5,7 +5,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '../../../lib/supabaseClient'
-import { getStoredBoarders, INITIAL_MOCK_BOARDERS } from '../../boarders/api/useBoarders'
+import { getStoredBoarders } from '../../boarders/api/useBoarders'
 import { getStoredReceipts } from '../../billing/api/useReceipts'
 import type {
   ReportFilterState,
@@ -65,14 +65,14 @@ export function useReportsMetadata() {
           supabase.from('financial_accounts').select('id, account_name, account_type').order('account_name'),
         ])
 
-        const buildings = buildingsRes.data && buildingsRes.data.length > 0 ? buildingsRes.data : DEFAULT_METADATA.buildings
-        const flats = flatsRes.data && flatsRes.data.length > 0 ? flatsRes.data : DEFAULT_METADATA.flats
-        const managers = managersRes.data && managersRes.data.length > 0 ? managersRes.data : DEFAULT_METADATA.managers
-        const accounts = accountsRes.data && accountsRes.data.length > 0 ? accountsRes.data : DEFAULT_METADATA.accounts
+        const buildings = buildingsRes.data || []
+        const flats = flatsRes.data || []
+        const managers = managersRes.data || []
+        const accounts = accountsRes.data || []
 
         return { buildings, flats, managers, accounts }
       } catch {
-        return DEFAULT_METADATA
+        return { buildings: [], flats: [], managers: [], accounts: [] }
       }
     },
   })
@@ -436,24 +436,25 @@ export function useReportsData(filters: ReportFilterState) {
       // Master boarder map for robust name resolution across all reports
       const boarderMap = new Map<string, { id: string; full_name: string; boarder_code: string; phone_number: string }>()
 
-      // 1. Seed from stored / mock boarders baseline
-      try {
-        const storedBoarders = getStoredBoarders()
-        const allKnownBoarders = [...INITIAL_MOCK_BOARDERS, ...storedBoarders]
-        allKnownBoarders.forEach((b) => {
-          const entry = {
-            id: b.id,
-            full_name: b.full_name,
-            boarder_code: b.boarder_code || '—',
-            phone_number: b.phone_number || '—',
-          }
-          if (b.id) boarderMap.set(b.id, entry)
-          if (b.user_id) boarderMap.set(b.user_id, entry)
-          if (b.boarder_code) boarderMap.set(b.boarder_code, entry)
-          if (b.phone_number) boarderMap.set(b.phone_number, entry)
-        })
-      } catch (err) {
-        console.warn('[useReportsData] Error reading stored boarders for name resolution:', err)
+      // 1. In offline mode only: seed from stored boarders
+      if (!isSupabaseConfigured) {
+        try {
+          const storedBoarders = getStoredBoarders()
+          storedBoarders.forEach((b) => {
+            const entry = {
+              id: b.id,
+              full_name: b.full_name,
+              boarder_code: b.boarder_code || '—',
+              phone_number: b.phone_number || '—',
+            }
+            if (b.id) boarderMap.set(b.id, entry)
+            if (b.user_id) boarderMap.set(b.user_id, entry)
+            if (b.boarder_code) boarderMap.set(b.boarder_code, entry)
+            if (b.phone_number) boarderMap.set(b.phone_number, entry)
+          })
+        } catch (err) {
+          console.warn('[useReportsData] Error reading stored boarders for name resolution:', err)
+        }
       }
 
       // 2. Merge database boarders from Supabase
@@ -487,13 +488,13 @@ export function useReportsData(filters: ReportFilterState) {
         })
       }
 
-      // 4. Fallback in offline / dev mode: Merge baseline charges, allocations, and receipts
-      if (!isSupabaseConfigured || (rawCharges.length === 0 && rawReceipts.length === 0)) {
+      // 4. In offline mode only: fallback to stored local data when Supabase is not configured
+      if (!isSupabaseConfigured) {
         const storedBoarders = getStoredBoarders()
-        const sourceBoarders = storedBoarders.length > 0 ? storedBoarders : INITIAL_MOCK_BOARDERS
+        const sourceBoarders = storedBoarders.length > 0 ? storedBoarders : []
 
         // Populate fallback allocations if empty
-        if (rawAllocations.length === 0) {
+        if (rawAllocations.length === 0 && sourceBoarders.length > 0) {
           rawAllocations = sourceBoarders
             .filter((b: any) => b.active_allocation)
             .map((b: any) => ({
@@ -515,7 +516,7 @@ export function useReportsData(filters: ReportFilterState) {
         }
 
         // Populate fallback charges if empty
-        if (rawCharges.length === 0) {
+        if (rawCharges.length === 0 && sourceBoarders.length > 0) {
           const extractedCharges: any[] = []
           sourceBoarders.forEach((b: any) => {
             if (b.charges && b.charges.length > 0) {
@@ -548,36 +549,6 @@ export function useReportsData(filters: ReportFilterState) {
                 phone_number: sr.boarder_phone,
               },
             }))
-          } else {
-            // Baseline confirmed receipts for paid charges
-            rawReceipts = [
-              {
-                id: 'rc-1001',
-                receipt_number: 'RCT-2026-001',
-                receipt_date: `${startDate}T10:00:00`,
-                amount: 4500,
-                payment_method: 'CASH',
-                destination_account_id: '11111111-0000-0000-0000-000000000002',
-                received_by: 'mgr-current',
-                is_void: false,
-                boarder_id: 'b-101',
-                boarder: {
-                  id: 'b-101',
-                  full_name: 'তানভীর আহমেদ',
-                  boarder_code: 'BDR-2026-001',
-                  phone_number: '01711223344',
-                },
-                account: {
-                  id: '11111111-0000-0000-0000-000000000002',
-                  account_name: 'Manager Cash Box (ম্যানেজার ক্যাশ)',
-                  account_type: 'CASH_MANAGER',
-                },
-                collector: {
-                  id: 'mgr-current',
-                  full_name: 'দায়িত্বপ্রাপ্ত হোস্টেল ম্যানেজার',
-                },
-              },
-            ]
           }
         }
       }

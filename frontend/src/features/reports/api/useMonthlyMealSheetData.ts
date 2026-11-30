@@ -120,9 +120,7 @@ export function useMonthlyMealSheetData(
   const availableFlats = useMemo(() => {
     const flatMap = new Map<string, { id: string; code: string; name: string }>()
 
-    flatMap.set('flat-206', { id: 'flat-206', code: 'Flat-206', name: 'ফ্ল্যাট ২০৬ (Flat-206)' })
-    flatMap.set('flat-207', { id: 'flat-207', code: 'Flat-207', name: 'ফ্ল্যাট ২০৭ (Flat-207)' })
-
+    // Populate real flats from accommodation
     flats.forEach((f) => {
       const flatCode = f.flat_code || f.name
       let name = f.name || flatCode
@@ -137,6 +135,12 @@ export function useMonthlyMealSheetData(
         flatMap.set(f.id, { id: f.id, code: f.code, name: f.name })
       }
     })
+
+    // Standard fallback flats only if database has no flats or boarders yet
+    if (flatMap.size === 0) {
+      flatMap.set('flat-206', { id: 'flat-206', code: 'Flat-206', name: 'ফ্ল্যাট ২০৬ (Flat-206)' })
+      flatMap.set('flat-207', { id: 'flat-207', code: 'Flat-207', name: 'ফ্ল্যাট ২০৭ (Flat-207)' })
+    }
 
     return Array.from(flatMap.values()).sort((a, b) => a.code.localeCompare(b.code))
   }, [flats, boarders])
