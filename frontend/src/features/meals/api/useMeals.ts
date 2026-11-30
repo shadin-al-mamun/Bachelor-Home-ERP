@@ -599,7 +599,7 @@ export function useBoarderMealSelections(
 
       return data || []
     },
-    refetchInterval: 2000,
+    refetchInterval: 30000,
   })
 }
 

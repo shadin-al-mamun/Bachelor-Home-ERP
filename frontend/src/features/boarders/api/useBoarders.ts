@@ -1543,7 +1543,7 @@ export function useBoarders(filters?: BoarderFilters) {
 
       return result
     },
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
   })
 }

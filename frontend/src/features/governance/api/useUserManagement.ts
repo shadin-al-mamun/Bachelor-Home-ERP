@@ -143,7 +143,7 @@ export function useUsersList(searchQuery?: string) {
 
       return result
     },
-    refetchInterval: 5000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
   })
 }

@@ -562,7 +562,7 @@ export function useKitchenMealSummary(mealDate?: string) {
         },
       }
     },
-    refetchInterval: 10000, // Background polling fallback in addition to WebSocket
+    refetchInterval: 60000, // Polite background polling to conserve database quota
   })
 }
 

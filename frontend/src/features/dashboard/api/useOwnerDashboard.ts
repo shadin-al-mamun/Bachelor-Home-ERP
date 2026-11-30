@@ -1002,7 +1002,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         }
       }
     },
-    refetchInterval: 1000, // 1.0s instant real-time cross-device sync
+    refetchInterval: 60000, // 60s polite background sync to conserve database connections
     refetchOnWindowFocus: true,
   })
 }
