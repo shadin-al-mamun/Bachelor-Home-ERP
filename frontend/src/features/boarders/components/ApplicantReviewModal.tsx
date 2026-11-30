@@ -24,23 +24,27 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
+  BedDouble,
 } from 'lucide-react'
 
 interface ApplicantReviewModalProps {
   isOpen: boolean
   onClose: () => void
   applicant: BoarderWithRelations | null
+  onAllocateSeat?: (boarderId: string) => void
 }
 
 export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
   isOpen,
   onClose,
   applicant,
+  onAllocateSeat,
 }) => {
   const [photoUrl, setPhotoUrl] = useState<string | null>(applicant?.photo_url || null)
   const [docUrl, setDocUrl] = useState<string | null>(null)
   const [isLoadingDoc, setIsLoadingDoc] = useState(false)
   const [isRejecting, setIsRejecting] = useState(false)
+  const [isJustApproved, setIsJustApproved] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
@@ -50,6 +54,7 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
   useEffect(() => {
     if (applicant && isOpen) {
       setIsRejecting(false)
+      setIsJustApproved(false)
       setRejectionReason('')
       setFeedbackMsg(null)
 
@@ -72,6 +77,10 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
 
   if (!applicant) return null
 
+  const isAlreadyApproved = Boolean(
+    applicant.remarks?.includes('অনুমোদিত') || applicant.remarks?.includes('অনুমোদন')
+  )
+
   const handleApprove = async () => {
     try {
       setFeedbackMsg(null)
@@ -79,13 +88,16 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         boarderId: applicant.id,
         remarks: 'আবেদনটি যাচাই করে অনুমোদন করা হলো।',
       })
+      setIsJustApproved(true)
       setFeedbackMsg({
         type: 'success',
         text: 'আবেদন সফলভাবে অনুমোদিত হয়েছে! বর্ডার এখন সিট বরাদ্দের জন্য প্রস্তুত।',
       })
-      setTimeout(() => {
-        onClose()
-      }, 1500)
+      if (!onAllocateSeat) {
+        setTimeout(() => {
+          onClose()
+        }, 1500)
+      }
     } catch (err: any) {
       setFeedbackMsg({
         type: 'error',
@@ -146,26 +158,42 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
           <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
             {!isRejecting ? (
               <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setIsRejecting(true)}
-                  disabled={approveMutation.isPending || rejectMutation.isPending}
-                  className="border-rose-500/40 text-rose-400 hover:bg-rose-500/10"
-                >
-                  <XCircle className="w-4 h-4 mr-1.5" />
-                  আবেদন বাতিল
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleApprove}
-                  isLoading={approveMutation.isPending}
-                  className="bg-emerald-600 hover:bg-emerald-500"
-                >
-                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                  আবেদন অনুমোদন করুন
-                </Button>
+                {!isAlreadyApproved && !isJustApproved ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsRejecting(true)}
+                      disabled={approveMutation.isPending || rejectMutation.isPending}
+                      className="border-rose-500/40 text-rose-400 hover:bg-rose-500/10"
+                    >
+                      <XCircle className="w-4 h-4 mr-1.5" />
+                      আবেদন বাতিল
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleApprove}
+                      isLoading={approveMutation.isPending}
+                      className="bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/20"
+                    >
+                      <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                      আবেদন অনুমোদন করুন
+                    </Button>
+                  </>
+                ) : null}
+
+                {(isAlreadyApproved || isJustApproved) && onAllocateSeat ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => onAllocateSeat(applicant.id)}
+                    className="bg-emerald-600 hover:bg-emerald-500 shadow-md shadow-emerald-600/30 font-bold"
+                  >
+                    <BedDouble className="w-4 h-4 mr-1.5" />
+                    এখনই সিট বরাদ্দ করুন
+                  </Button>
+                ) : null}
               </>
             ) : (
               <>
@@ -196,17 +224,51 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         {/* Status Message */}
         {feedbackMsg && (
           <div
-            className={`p-4 rounded-xl border flex items-center gap-3 text-sm animate-fade-in ${feedbackMsg.type === 'success'
+            className={`p-4 rounded-xl border flex flex-col sm:flex-row items-center justify-between gap-3 text-sm animate-fade-in ${feedbackMsg.type === 'success'
               ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
               : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
               }`}
           >
-            {feedbackMsg.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-            ) : (
-              <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+            <div className="flex items-center gap-2.5">
+              {feedbackMsg.type === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+              ) : (
+                <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+              )}
+              <span>{feedbackMsg.text}</span>
+            </div>
+            {feedbackMsg.type === 'success' && onAllocateSeat && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => onAllocateSeat(applicant.id)}
+                className="bg-emerald-600 hover:bg-emerald-500 whitespace-nowrap shadow-lg shadow-emerald-600/30 font-bold"
+              >
+                <BedDouble className="w-4 h-4 mr-1.5" />
+                এখনই সিট বরাদ্দ করুন
+              </Button>
             )}
-            <span>{feedbackMsg.text}</span>
+          </div>
+        )}
+
+        {/* Already Approved Info Notice */}
+        {isAlreadyApproved && !feedbackMsg && (
+          <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>এই আবেদনটি ইতোমধ্যে অনুমোদিত হয়েছে। বর্ডার সিট বরাদ্দের জন্য প্রস্তুত।</span>
+            </div>
+            {onAllocateSeat && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => onAllocateSeat(applicant.id)}
+                className="bg-emerald-600 hover:bg-emerald-500 text-xs py-1 px-3 shadow"
+              >
+                <BedDouble className="w-3.5 h-3.5 mr-1" />
+                সিট বরাদ্দ
+              </Button>
+            )}
           </div>
         )}
 

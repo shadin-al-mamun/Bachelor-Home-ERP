@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Briefcase,
   PlusCircle,
+  Search,
 } from 'lucide-react'
 
 interface AllocateSeatModalProps {
@@ -51,6 +52,7 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
 
   // Boarder allocation state
   const [selectedBoarderId, setSelectedBoarderId] = useState(preSelectedBoarderId || '')
+  const [boarderSearch, setBoarderSearch] = useState('')
 
   // Staff allocation state
   const [selectedStaffId, setSelectedStaffId] = useState<string>('')
@@ -106,15 +108,50 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
     return availableSeats.find((s) => s.id === selectedSeatId) || null
   }, [selectedSeatId, availableSeats])
 
-  // Eligible boarders: Either active boarder without a seat, or pending applicant awaiting allocation
-  const eligibleBoarders = useMemo(() => {
-    return allBoarders.filter(
-      (b) =>
-        b.id === preSelectedBoarderId ||
-        (b.status === 'ACTIVE' && !b.active_allocation) ||
-        b.status === 'PENDING'
+  // Pre-selected boarder object (if preSelectedBoarderId provided)
+  const preSelectedBoarder = useMemo(() => {
+    if (!preSelectedBoarderId) return null
+    return (
+      allBoarders.find(
+        (b) => b.id === preSelectedBoarderId || b.user_id === preSelectedBoarderId
+      ) || null
     )
   }, [allBoarders, preSelectedBoarderId])
+
+  // Eligible boarders: Either active boarder without a seat, or pending applicant awaiting allocation
+  const eligibleBoarders = useMemo(() => {
+    return allBoarders
+      .filter(
+        (b) =>
+          b.id === preSelectedBoarderId ||
+          b.user_id === preSelectedBoarderId ||
+          (b.status === 'ACTIVE' && !b.active_allocation) ||
+          b.status === 'PENDING'
+      )
+      .sort((a, b) => {
+        if (a.id === preSelectedBoarderId || a.user_id === preSelectedBoarderId) return -1
+        if (b.id === preSelectedBoarderId || b.user_id === preSelectedBoarderId) return 1
+        const aApproved = a.remarks?.includes('অনুমোদিত') || a.remarks?.includes('অনুমোদন')
+        const bApproved = b.remarks?.includes('অনুমোদিত') || b.remarks?.includes('অনুমোদন')
+        if (aApproved && !bApproved) return -1
+        if (!aApproved && bApproved) return 1
+        if (a.status === 'PENDING' && b.status !== 'PENDING') return -1
+        if (a.status !== 'PENDING' && b.status === 'PENDING') return 1
+        return (a.full_name || '').localeCompare(b.full_name || '', 'bn')
+      })
+  }, [allBoarders, preSelectedBoarderId])
+
+  // Filtered boarders by search query
+  const displayedBoarders = useMemo(() => {
+    if (!boarderSearch.trim()) return eligibleBoarders
+    const q = boarderSearch.toLowerCase().trim()
+    return eligibleBoarders.filter(
+      (b) =>
+        (b.full_name && b.full_name.toLowerCase().includes(q)) ||
+        (b.boarder_code && b.boarder_code.toLowerCase().includes(q)) ||
+        (b.phone_number && b.phone_number.includes(q))
+    )
+  }, [eligibleBoarders, boarderSearch])
 
   // Form initialization
   useEffect(() => {
@@ -123,6 +160,7 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
       setIsSuccess(false)
       setSelectedSeatId(preSelectedSeatId || '')
       setSelectedBoarderId(preSelectedBoarderId || '')
+      setBoarderSearch('')
       setAllocationType('BOARDER')
       setSelectedStaffId('')
       setStaffName('')
@@ -417,25 +455,77 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
 
         {/* BOARDER SELECTION (When in BOARDER mode) */}
         {allocationType === 'BOARDER' && (
-          <div className="space-y-1.5">
-            <label htmlFor="boarder-select" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-primary-400" />
-              বর্ডার নির্বাচন করুন <span className="text-rose-400">*</span>
-            </label>
-            <select
-              id="boarder-select"
-              value={selectedBoarderId}
-              onChange={(e) => setSelectedBoarderId(e.target.value)}
-              disabled={Boolean(preSelectedBoarderId)}
-              className="w-full px-3 py-2 bg-slate-900/80 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:border-primary-500"
-            >
-              <option value="">বর্ডার নির্বাচন করুন...</option>
-              {eligibleBoarders.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.full_name} ({b.boarder_code}) — {b.status === 'PENDING' ? '⏳ অপেক্ষমান আবেদন' : '✅ সক্রিয় বোর্ডার'} — {b.phone_number}
-                </option>
-              ))}
-            </select>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label htmlFor="boarder-select" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-primary-400" />
+                বর্ডার নির্বাচন করুন <span className="text-rose-400">*</span>
+              </label>
+              {!preSelectedBoarderId && eligibleBoarders.length > 3 && (
+                <span className="text-[11px] text-slate-400">
+                  মোট {eligibleBoarders.length} জন বরাদ্দহীন
+                </span>
+              )}
+            </div>
+
+            {/* If Preselected Boarder is active */}
+            {preSelectedBoarderId && preSelectedBoarder ? (
+              <div className="p-3 rounded-xl border border-primary-500/30 bg-primary-500/10 flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-primary-400" />
+                    <span>{preSelectedBoarder.full_name}</span>
+                    <span className="text-[11px] text-primary-300 font-mono">({preSelectedBoarder.boarder_code})</span>
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">
+                    মোবাইল: {preSelectedBoarder.phone_number} {preSelectedBoarder.remarks?.includes('অনুমোদিত') ? '• 🌟 অনুমোদিত আবেদনকারী' : ''}
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  নির্ধারিত বর্ডার
+                </span>
+              </div>
+            ) : (
+              <>
+                {/* Search input for quick lookup */}
+                {eligibleBoarders.length > 4 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={boarderSearch}
+                      onChange={(e) => setBoarderSearch(e.target.value)}
+                      placeholder="নাম, আইডি বা মোবাইল নম্বর দিয়ে খুঁজুন (যেমন: মনির)..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-primary-500"
+                    />
+                  </div>
+                )}
+
+                <select
+                  id="boarder-select"
+                  value={selectedBoarderId}
+                  onChange={(e) => setSelectedBoarderId(e.target.value)}
+                  disabled={Boolean(preSelectedBoarderId)}
+                  className="w-full px-3 py-2 bg-slate-900/80 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:border-primary-500"
+                >
+                  <option value="">বর্ডার নির্বাচন করুন...</option>
+                  {displayedBoarders.map((b) => {
+                    const isApproved = b.remarks?.includes('অনুমোদিত') || b.remarks?.includes('অনুমোদন')
+                    const statusTag = isApproved
+                      ? '🌟 অনুমোদিত (সিট অপেক্ষমান)'
+                      : b.status === 'PENDING'
+                      ? '⏳ অপেক্ষমান আবেদন'
+                      : '✅ সক্রিয় বোর্ডার'
+                    return (
+                      <option key={b.id} value={b.id}>
+                        {b.full_name} ({b.boarder_code}) — {statusTag} — {b.phone_number}
+                      </option>
+                    )
+                  })}
+                </select>
+              </>
+            )}
+
             {isLoadingBoarders && (
               <p className="text-[11px] text-slate-400 mt-1">বর্ডার তালিকা লোড হচ্ছে...</p>
             )}

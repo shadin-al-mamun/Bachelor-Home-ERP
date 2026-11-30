@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useBoarders, type BoarderWithRelations } from './api/useBoarders'
 import ApplicantReviewModal from './components/ApplicantReviewModal'
 import EditBoarderModal from './components/EditBoarderModal'
+import AllocateSeatModal from '@/features/accommodation/components/AllocateSeatModal'
 import Badge from '@/components/common/Badge'
 import Button from '@/components/common/Button'
 import Input from '@/components/common/Input'
@@ -31,7 +32,6 @@ import {
 import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
 
 export const BoarderListPage: React.FC = () => {
-  const navigate = useNavigate()
   const [selectedStatus, setSelectedStatus] = useState<BoarderStatus | 'ALL'>('ALL')
   const [selectedFlat, setSelectedFlat] = useState<string>('ALL')
   const [viewMode, setViewMode] = useState<'flat' | 'table'>('flat')
@@ -39,6 +39,7 @@ export const BoarderListPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [reviewApplicant, setReviewApplicant] = useState<BoarderWithRelations | null>(null)
   const [editingBoarder, setEditingBoarder] = useState<BoarderWithRelations | null>(null)
+  const [allocatingBoarderId, setAllocatingBoarderId] = useState<string | null>(null)
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState(false)
   const [noticeTargetBoarder, setNoticeTargetBoarder] = useState<{ id: string; name: string } | null>(null)
 
@@ -54,12 +55,19 @@ export const BoarderListPage: React.FC = () => {
   const pendingCount = allBoarders.filter((b) => b.status === 'PENDING').length
   const leftCount = allBoarders.filter((b) => b.status === 'LEFT').length
 
-  const getStatusBadge = (status: BoarderStatus) => {
+  const getStatusBadge = (status: BoarderStatus, remarks?: string | null) => {
+    if (status === 'PENDING' && (remarks?.includes('অনুমোদিত') || remarks?.includes('অনুমোদন'))) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          🌟 অনুমোদিত (সিট অপেক্ষমান)
+        </span>
+      )
+    }
     switch (status) {
       case 'ACTIVE':
         return <Badge status="ACTIVE">সক্রিয় (Active)</Badge>
       case 'PENDING':
-        return <Badge status="PENDING">অপেক্ষমান (Pending)</Badge>
+        return <Badge status="PENDING">অপেক্ষমান আবেদন</Badge>
       case 'LEFT':
         return <Badge status="INACTIVE">প্রস্থানকৃত (Left)</Badge>
       case 'REJECTED':
@@ -354,21 +362,43 @@ export const BoarderListPage: React.FC = () => {
         </td>
 
         {/* Status */}
-        <td className="py-3 px-4">{getStatusBadge(boarder.status)}</td>
+        <td className="py-3 px-4">{getStatusBadge(boarder.status, boarder.remarks)}</td>
 
         {/* Actions */}
         <td className="py-3 px-4 text-right">
           <div className="flex items-center justify-end gap-2">
             {boarder.status === 'PENDING' ? (
               <>
+                {boarder.remarks?.includes('অনুমোদিত') || boarder.remarks?.includes('অনুমোদন') ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setAllocatingBoarderId(boarder.id)}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-xs py-1 shadow-md shadow-emerald-600/20"
+                  >
+                    <BedDouble className="w-3.5 h-3.5 mr-1" />
+                    সিট বরাদ্দ করুন
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setReviewApplicant(boarder)}
+                    className="bg-amber-600 hover:bg-amber-500 text-xs py-1"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 mr-1" />
+                    আবেদন যাচাই
+                  </Button>
+                )}
                 <Button
-                  variant="primary"
+                  variant="ghost"
                   size="sm"
                   onClick={() => setReviewApplicant(boarder)}
-                  className="bg-amber-600 hover:bg-amber-500 text-xs py-1"
+                  className="text-slate-300 hover:text-white text-xs py-1"
+                  title="আবেদন ও ডকুমেন্টস পর্যালোচনা"
                 >
-                  <ShieldAlert className="w-3.5 h-3.5 mr-1" />
-                  আবেদন যাচাই
+                  <Eye className="w-3.5 h-3.5 mr-1" />
+                  যাচাই
                 </Button>
                 <Link to={`/boarders/${boarder.id}`}>
                   <Button
@@ -376,7 +406,6 @@ export const BoarderListPage: React.FC = () => {
                     size="sm"
                     className="text-slate-300 hover:text-white text-xs py-1"
                   >
-                    <Eye className="w-3.5 h-3.5 mr-1" />
                     প্রোফাইল
                   </Button>
                 </Link>
@@ -419,13 +448,15 @@ export const BoarderListPage: React.FC = () => {
 
             {!hasSeat &&
               boarder.status !== 'LEFT' &&
-              boarder.status !== 'REJECTED' && (
+              boarder.status !== 'REJECTED' &&
+              !(boarder.status === 'PENDING' && (boarder.remarks?.includes('অনুমোদিত') || boarder.remarks?.includes('অনুমোদন'))) && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => navigate('/accommodation/seats')}
+                onClick={() => setAllocatingBoarderId(boarder.id)}
                 className="border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 text-xs py-1"
               >
+                <BedDouble className="w-3 h-3 mr-1" />
                 সিট দিন
               </Button>
             )}
@@ -849,6 +880,17 @@ export const BoarderListPage: React.FC = () => {
         isOpen={Boolean(reviewApplicant)}
         onClose={() => setReviewApplicant(null)}
         applicant={reviewApplicant}
+        onAllocateSeat={(boarderId) => {
+          setReviewApplicant(null)
+          setAllocatingBoarderId(boarderId)
+        }}
+      />
+
+      {/* Allocate Seat Modal */}
+      <AllocateSeatModal
+        isOpen={Boolean(allocatingBoarderId)}
+        onClose={() => setAllocatingBoarderId(null)}
+        preSelectedBoarderId={allocatingBoarderId || undefined}
       />
 
       {/* Edit Boarder Modal */}

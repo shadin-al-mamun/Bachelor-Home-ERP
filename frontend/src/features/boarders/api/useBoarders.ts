@@ -1049,6 +1049,24 @@ export function useBoarders(filters?: BoarderFilters) {
         // Fall back to table query
       }
 
+      // 1.b Also query public.boarders directly for any pending or unallocated boarders not returned by RPC
+      try {
+        const { data: directPending } = await supabase
+          .from('boarders')
+          .select('*')
+          .eq('status', 'PENDING')
+
+        if (directPending && directPending.length > 0) {
+          const knownIds = new Set((data || []).map((b: any) => b.id))
+          const missing = directPending.filter((b: any) => !knownIds.has(b.id))
+          if (missing.length > 0) {
+            data = [...(data || []), ...missing]
+          }
+        }
+      } catch (directErr) {
+        console.warn('Direct pending boarders query failed:', directErr)
+      }
+
       // 2. Direct table query if RPC not yet migrated or returned empty
       if (!data) {
         let query = supabase
@@ -1129,25 +1147,27 @@ export function useBoarders(filters?: BoarderFilters) {
         // Ignore
       }
 
-      // Also fetch any newly self-registered applicants from public.profiles so they immediately appear in pending list
+      // Also fetch any newly self-registered applicants or approved boarders without records from public.profiles
       let pendingFromProfiles: BoarderWithRelations[] = []
       try {
         const { data: applicantProfiles } = await supabase
           .from('profiles')
           .select('*')
-          .eq('role', 'APPLICANT')
+          .in('role', ['APPLICANT', 'BOARDER'])
 
         if (applicantProfiles && applicantProfiles.length > 0) {
           const existingUserIds = new Set((data || []).map((b: any) => b.user_id).filter(Boolean))
+          const existingIds = new Set((data || []).map((b: any) => b.id).filter(Boolean))
           const existingEmails = new Set((data || []).map((b: any) => b.email?.toLowerCase()).filter(Boolean))
 
           applicantProfiles.forEach((p: any) => {
-            if (!existingUserIds.has(p.id) && !existingEmails.has(p.email?.toLowerCase())) {
+            if (!existingUserIds.has(p.id) && !existingIds.has(p.id) && !existingEmails.has(p.email?.toLowerCase())) {
+              const isApproved = p.role === 'BOARDER'
               pendingFromProfiles.push({
                 id: p.id,
                 user_id: p.id,
                 boarder_code: 'APP-' + p.id.slice(0, 6).toUpperCase(),
-                full_name: p.full_name || 'নতুন আবেদনকারী',
+                full_name: p.full_name || (isApproved ? 'অনুমোদিত বোর্ডার' : 'নতুন আবেদনকারী'),
                 phone_number: p.phone_number || '',
                 email: p.email,
                 photo_url: p.avatar_url || p.photo_url || undefined,
@@ -1164,7 +1184,9 @@ export function useBoarders(filters?: BoarderFilters) {
                 permanent_address: p.permanent_address || 'ঠিকানা অপেক্ষমান',
                 admission_date: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
                 status: 'PENDING',
-                remarks: p.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।',
+                remarks: isApproved
+                  ? (p.remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।')
+                  : (p.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।'),
                 created_at: p.created_at,
                 updated_at: p.updated_at,
                 active_allocation: null,
@@ -1904,6 +1926,8 @@ export function useApproveApplicantMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
       queryClient.invalidateQueries({ queryKey: ['applicants'] })
+      queryClient.invalidateQueries({ queryKey: ['accommodation'] })
+      queryClient.invalidateQueries({ queryKey: ['seats'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['owner_dashboard'] })
     },
@@ -1986,6 +2010,8 @@ export function useRejectApplicantMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
       queryClient.invalidateQueries({ queryKey: ['applicants'] })
+      queryClient.invalidateQueries({ queryKey: ['accommodation'] })
+      queryClient.invalidateQueries({ queryKey: ['seats'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['owner_dashboard'] })
     },

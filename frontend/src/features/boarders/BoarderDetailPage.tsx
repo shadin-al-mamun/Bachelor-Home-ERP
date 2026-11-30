@@ -3,6 +3,7 @@ import { useParams, useSearchParams, Link } from 'react-router-dom'
 import { useBoarder, getDocumentSignedUrl } from './api/useBoarders'
 import ApplicantReviewModal from './components/ApplicantReviewModal'
 import EditBoarderModal from './components/EditBoarderModal'
+import AllocateSeatModal from '@/features/accommodation/components/AllocateSeatModal'
 import { BoarderMealRecordsTab } from './components/BoarderMealRecordsTab'
 import Badge from '@/components/common/Badge'
 import Button from '@/components/common/Button'
@@ -53,6 +54,7 @@ export const BoarderDetailPage: React.FC = () => {
   const [docUrl, setDocUrl] = useState<string | null>(null)
   const [isLoadingDoc, setIsLoadingDoc] = useState(false)
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false)
+  const [isAllocateModalOpen, setIsAllocateModalOpen] = useState(false)
   const [isMealControlOpen, setIsMealControlOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isSendNoticeOpen, setIsSendNoticeOpen] = useState(false)
@@ -184,16 +186,15 @@ export const BoarderDetailPage: React.FC = () => {
           {/* Quick Actions */}
           <div className="flex flex-wrap items-center gap-2">
             {!alloc && boarder.status !== 'LEFT' && boarder.status !== 'REJECTED' && (
-              <Link to="/accommodation/seats">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-500 text-xs shadow-md shadow-emerald-600/20"
-                >
-                  <BedDouble className="w-3.5 h-3.5 mr-1.5" />
-                  সিট বরাদ্দ দিন
-                </Button>
-              </Link>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsAllocateModalOpen(true)}
+                className="bg-emerald-600 hover:bg-emerald-500 text-xs shadow-md shadow-emerald-600/20"
+              >
+                <BedDouble className="w-3.5 h-3.5 mr-1.5" />
+                সিট বরাদ্দ দিন
+              </Button>
             )}
             {(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN' || profile?.role === 'MANAGER' || !profile?.role) && (
               <Button
@@ -723,6 +724,17 @@ export const BoarderDetailPage: React.FC = () => {
         isOpen={isReviewModalOpen}
         onClose={() => setIsReviewModalOpen(false)}
         applicant={boarder}
+        onAllocateSeat={() => {
+          setIsReviewModalOpen(false)
+          setIsAllocateModalOpen(true)
+        }}
+      />
+
+      {/* Allocate Seat Modal */}
+      <AllocateSeatModal
+        isOpen={isAllocateModalOpen}
+        onClose={() => setIsAllocateModalOpen(false)}
+        preSelectedBoarderId={boarder?.id}
       />
 
       {/* Staff Meal Control Modal */}

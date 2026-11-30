@@ -67,6 +67,14 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
   const [isRoomModalOpen, setIsRoomModalOpen] = useState(false)
   const [editingRoom, setEditingRoom] = useState<Room | null>(null)
   const [allocatingSeatId, setAllocatingSeatId] = useState<string | null>(null)
+  const urlBoarderId = searchParams.get('boarderId')
+  const [targetBoarderId, setTargetBoarderId] = useState<string | null>(urlBoarderId || null)
+
+  useEffect(() => {
+    if (urlBoarderId) {
+      setTargetBoarderId(urlBoarderId)
+    }
+  }, [urlBoarderId])
   const [transferringAllocation, setTransferringAllocation] = useState<CurrentAllocationTransferInfo | null>(null)
   const [cancellingAllocation, setCancellingAllocation] = useState<AllocationCancelInfo | null>(null)
 
@@ -1448,9 +1456,18 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
       />
 
       <AllocateSeatModal
-        isOpen={Boolean(allocatingSeatId)}
-        onClose={() => setAllocatingSeatId(null)}
+        isOpen={Boolean(allocatingSeatId) || Boolean(targetBoarderId)}
+        onClose={() => {
+          setAllocatingSeatId(null)
+          setTargetBoarderId(null)
+          if (searchParams.get('boarderId')) {
+            const nextParams = new URLSearchParams(searchParams)
+            nextParams.delete('boarderId')
+            setSearchParams(nextParams)
+          }
+        }}
         preSelectedSeatId={allocatingSeatId || undefined}
+        preSelectedBoarderId={targetBoarderId || undefined}
       />
 
       <TransferSeatModal
