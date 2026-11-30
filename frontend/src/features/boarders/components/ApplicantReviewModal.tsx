@@ -7,7 +7,8 @@ import {
   type BoarderWithRelations,
   useApproveApplicantMutation,
   useRejectApplicantMutation,
-  getDocumentSignedUrl,
+  resolveApplicantPhotoUrl,
+  resolveApplicantNidDocument,
 } from '../api/useBoarders'
 import {
   User,
@@ -36,6 +37,7 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
   onClose,
   applicant,
 }) => {
+  const [photoUrl, setPhotoUrl] = useState<string | null>(applicant?.photo_url || null)
   const [docUrl, setDocUrl] = useState<string | null>(null)
   const [isLoadingDoc, setIsLoadingDoc] = useState(false)
   const [isRejecting, setIsRejecting] = useState(false)
@@ -51,15 +53,20 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
       setRejectionReason('')
       setFeedbackMsg(null)
 
-      if (applicant.nid_document_url) {
-        setIsLoadingDoc(true)
-        getDocumentSignedUrl(applicant.nid_document_url)
-          .then((url) => setDocUrl(url || null))
-          .catch(() => setDocUrl(null))
-          .finally(() => setIsLoadingDoc(false))
-      } else {
-        setDocUrl(null)
-      }
+      // 1. Resolve applicant photo from profiles avatar_url or storage bucket if not set
+      setPhotoUrl(applicant.photo_url || null)
+      resolveApplicantPhotoUrl(applicant.id, applicant.photo_url)
+        .then((url) => {
+          if (url) setPhotoUrl(url)
+        })
+        .catch(() => {})
+
+      // 2. Resolve applicant NID document
+      setIsLoadingDoc(true)
+      resolveApplicantNidDocument(applicant.id, applicant.phone_number, applicant.nid_document_url)
+        .then((url) => setDocUrl(url || null))
+        .catch(() => setDocUrl(null))
+        .finally(() => setIsLoadingDoc(false))
     }
   }, [applicant, isOpen])
 
@@ -207,11 +214,12 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         {/* Top Header Profile Banner */}
         <div className="glass-card p-4 sm:p-5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-center gap-4 bg-slate-900/60">
           <div className="relative">
-            {applicant.photo_url ? (
+            {photoUrl || applicant.photo_url ? (
               <img
-                src={applicant.photo_url}
+                src={(photoUrl || applicant.photo_url) || undefined}
                 alt={applicant.full_name}
                 className="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl object-cover ring-2 ring-primary-500/30"
+                onError={() => setPhotoUrl(null)}
               />
             ) : (
               <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl bg-slate-800 flex items-center justify-center text-slate-400 ring-2 ring-slate-700">

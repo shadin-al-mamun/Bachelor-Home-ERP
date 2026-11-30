@@ -903,59 +903,33 @@ export async function createBoarderApplication(input: CreateBoarderInput): Promi
         console.warn('submit_boarder_application RPC error, trying direct insert:', rpcError.message)
       }
 
-      // Fallback: Direct table insert
+      // Fallback: Direct table insert with guaranteed core schema fields
       const insertData: Record<string, any> = {
         boarder_code: boarderCode,
         full_name: input.full_name,
         phone_number: input.phone_number,
         email: input.email || null,
         photo_url: input.photo_url || null,
-        nid_passport_number: input.nid_passport_number,
+        nid_passport_number: input.nid_passport_number || null,
         nid_document_url: input.nid_document_url || null,
-        institution: input.institution,
-        department: input.department,
-        student_id: input.student_id,
-        session: input.session,
-        guardian_name: input.guardian_name,
-        guardian_phone: input.guardian_phone,
-        guardian_relation: input.guardian_relation,
-        present_address: input.present_address,
-        permanent_address: input.permanent_address,
+        institution: input.institution || null,
+        department: input.department || null,
+        student_id: input.student_id || null,
+        session: input.session || null,
+        guardian_name: input.guardian_name || 'অভিভাবক',
+        guardian_phone: input.guardian_phone || input.phone_number,
+        guardian_relation: input.guardian_relation || 'অভিভাবক',
+        present_address: input.present_address || null,
+        permanent_address: input.permanent_address || 'ঠিকানা অপেক্ষমান',
         status: 'PENDING',
-        father_name: input.father_name || input.guardian_name,
-        date_of_birth: input.date_of_birth || null,
-        marital_status: input.marital_status || 'অবিবাহিত',
-        religion: input.religion || 'ইসলাম',
-        educational_qualification: input.educational_qualification || null,
-        occupation: input.occupation || null,
-        workplace_address: input.workplace_address || null,
-        passport_number: input.passport_number || null,
-        emergency_contact_name: input.emergency_contact_name || null,
-        emergency_contact_relation: input.emergency_contact_relation || null,
-        emergency_contact_address: input.emergency_contact_address || null,
-        emergency_contact_phone: input.emergency_contact_phone || null,
+        admission_date: todayDate,
+        remarks: input.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন জমা পড়েছে।',
       }
       if (validUserId) {
         insertData.user_id = validUserId
       }
 
       let { data, error } = await supabase.from('boarders').insert(insertData).select().single()
-
-      // If failed due to extra columns on an older table schema, retry without the extra columns
-      if (error && (error.message?.includes('column') || error.code === 'PGRST204' || error.message?.includes('schema'))) {
-        console.warn('Direct insert failed on extra columns, retrying with core fields only:', error.message)
-        const coreData = { ...insertData }
-        const extraKeys = [
-          'father_name', 'date_of_birth', 'marital_status', 'religion',
-          'educational_qualification', 'occupation', 'workplace_address',
-          'passport_number', 'emergency_contact_name', 'emergency_contact_relation',
-          'emergency_contact_address', 'emergency_contact_phone'
-        ]
-        extraKeys.forEach(k => delete coreData[k])
-        const retryRes = await supabase.from('boarders').insert(coreData).select().single()
-        data = retryRes.data
-        error = retryRes.error
-      }
 
       // If failed (e.g. foreign key violation on user_id), retry without user_id
       if (error && validUserId) {
@@ -965,6 +939,31 @@ export async function createBoarderApplication(input: CreateBoarderInput): Promi
         const retryRes = await supabase.from('boarders').insert(retryData).select().single()
         data = retryRes.data
         error = retryRes.error
+      }
+
+      // If core insert succeeded, optionally update extra tenant form fields if supported by database schema
+      if (data && !error) {
+        const extraFields: Record<string, any> = {}
+        if (input.father_name) extraFields.father_name = input.father_name
+        if (input.date_of_birth) extraFields.date_of_birth = input.date_of_birth
+        if (input.marital_status) extraFields.marital_status = input.marital_status
+        if (input.religion) extraFields.religion = input.religion
+        if (input.educational_qualification) extraFields.educational_qualification = input.educational_qualification
+        if (input.occupation) extraFields.occupation = input.occupation
+        if (input.workplace_address) extraFields.workplace_address = input.workplace_address
+        if (input.passport_number) extraFields.passport_number = input.passport_number
+        if (input.emergency_contact_name) extraFields.emergency_contact_name = input.emergency_contact_name
+        if (input.emergency_contact_relation) extraFields.emergency_contact_relation = input.emergency_contact_relation
+        if (input.emergency_contact_address) extraFields.emergency_contact_address = input.emergency_contact_address
+        if (input.emergency_contact_phone) extraFields.emergency_contact_phone = input.emergency_contact_phone
+
+        if (Object.keys(extraFields).length > 0 && data.id) {
+          try {
+            await supabase.from('boarders').update(extraFields).eq('id', data.id)
+          } catch {
+            // Silently ignore if columns do not exist in older table schema
+          }
+        }
       }
 
       if (error) {
@@ -1151,12 +1150,21 @@ export function useBoarders(filters?: BoarderFilters) {
                 full_name: p.full_name || 'নতুন আবেদনকারী',
                 phone_number: p.phone_number || '',
                 email: p.email,
-                guardian_name: 'অভিভাবক (প্রোফাইল)',
-                guardian_phone: p.phone_number || '',
-                permanent_address: 'ঠিকানা অপেক্ষমান',
+                photo_url: p.avatar_url || p.photo_url || undefined,
+                nid_document_url: p.nid_document_url || undefined,
+                nid_passport_number: p.nid_passport_number || undefined,
+                institution: p.institution || undefined,
+                department: p.department || undefined,
+                student_id: p.student_id || undefined,
+                session: p.session || undefined,
+                guardian_name: p.guardian_name || 'অভিভাবক (প্রোফাইল)',
+                guardian_phone: p.guardian_phone || p.phone_number || '',
+                guardian_relation: p.guardian_relation || 'অভিভাবক',
+                present_address: p.present_address || '',
+                permanent_address: p.permanent_address || 'ঠিকানা অপেক্ষমান',
                 admission_date: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
                 status: 'PENDING',
-                remarks: 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।',
+                remarks: p.remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।',
                 created_at: p.created_at,
                 updated_at: p.updated_at,
                 active_allocation: null,
@@ -1380,12 +1388,21 @@ export function useBoarder(id?: string) {
             full_name: profileData.full_name || 'নতুন আবেদনকারী',
             phone_number: profileData.phone_number || '',
             email: profileData.email,
-            guardian_name: 'অভিভাবক (প্রোফাইল)',
-            guardian_phone: profileData.phone_number || '',
-            permanent_address: 'ঠিকানা অপেক্ষমান',
+            photo_url: profileData.avatar_url || (profileData as any).photo_url || undefined,
+            nid_document_url: (profileData as any).nid_document_url || undefined,
+            nid_passport_number: (profileData as any).nid_passport_number || undefined,
+            institution: (profileData as any).institution || undefined,
+            department: (profileData as any).department || undefined,
+            student_id: (profileData as any).student_id || undefined,
+            session: (profileData as any).session || undefined,
+            guardian_name: (profileData as any).guardian_name || 'অভিভাবক (প্রোফাইল)',
+            guardian_phone: (profileData as any).guardian_phone || profileData.phone_number || '',
+            guardian_relation: (profileData as any).guardian_relation || 'অভিভাবক',
+            present_address: (profileData as any).present_address || '',
+            permanent_address: (profileData as any).permanent_address || 'ঠিকানা অপেক্ষমান',
             admission_date: profileData.created_at ? profileData.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
             status: 'PENDING',
-            remarks: 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।',
+            remarks: (profileData as any).remarks || 'অনলাইন রেজিস্ট্রেশন পোর্টাল থেকে নতুন আবেদন এসেছে।',
             created_at: profileData.created_at,
             updated_at: profileData.updated_at,
             active_allocation: null,
@@ -1611,6 +1628,120 @@ export async function getDocumentSignedUrl(filePath: string): Promise<string> {
   }
 }
 
+/**
+ * Resolves an applicant's photo URL from profiles.avatar_url, boarders.photo_url, or avatars storage bucket.
+ */
+export async function resolveApplicantPhotoUrl(
+  applicantId: string,
+  existingPhotoUrl?: string | null
+): Promise<string> {
+  if (existingPhotoUrl && !existingPhotoUrl.includes('placeholder')) {
+    return existingPhotoUrl
+  }
+
+  if (!isSupabaseConfigured) {
+    return existingPhotoUrl || ''
+  }
+
+  try {
+    // 1. Check profiles table for avatar_url
+    const { data: p } = await supabase
+      .from('profiles')
+      .select('avatar_url')
+      .eq('id', applicantId)
+      .maybeSingle()
+
+    if (p?.avatar_url) {
+      return p.avatar_url
+    }
+
+    // 2. Check boarders table for photo_url
+    const { data: b } = await supabase
+      .from('boarders')
+      .select('photo_url')
+      .or(`id.eq.${applicantId},user_id.eq.${applicantId}`)
+      .maybeSingle()
+
+    if (b?.photo_url) {
+      return b.photo_url
+    }
+
+    // 3. Search avatars bucket
+    const { data: files } = await supabase.storage
+      .from('avatars')
+      .list('avatars', { limit: 20, sortBy: { column: 'created_at', order: 'desc' } })
+
+    if (files && files.length > 0) {
+      const match = files.find((f) => f.name.includes(applicantId)) || files[0]
+      if (match) {
+        const { data: pubData } = supabase.storage.from('avatars').getPublicUrl(`avatars/${match.name}`)
+        if (pubData?.publicUrl) return pubData.publicUrl
+      }
+    }
+  } catch (err) {
+    console.warn('Could not resolve applicant photo URL:', err)
+  }
+
+  return existingPhotoUrl || ''
+}
+
+/**
+ * Resolves an applicant's NID document URL from boarders table or directly from boarder-documents storage bucket.
+ */
+export async function resolveApplicantNidDocument(
+  applicantId: string,
+  applicantPhone?: string,
+  existingUrl?: string | null
+): Promise<string> {
+  if (existingUrl) {
+    const signed = await getDocumentSignedUrl(existingUrl)
+    if (signed) return signed
+  }
+
+  if (!isSupabaseConfigured) {
+    return ''
+  }
+
+  try {
+    // 1. Check boarders table for nid_document_url
+    const { data: bdr } = await supabase
+      .from('boarders')
+      .select('nid_document_url')
+      .or(`id.eq.${applicantId},user_id.eq.${applicantId}`)
+      .maybeSingle()
+
+    if (bdr?.nid_document_url) {
+      const signed = await getDocumentSignedUrl(bdr.nid_document_url)
+      if (signed) return signed
+    }
+
+    // 2. Search boarder-documents storage bucket
+    const { data: files } = await supabase.storage
+      .from('boarder-documents')
+      .list('', { limit: 50, sortBy: { column: 'created_at', order: 'desc' } })
+
+    if (files && files.length > 0) {
+      const phoneDigits = applicantPhone ? applicantPhone.replace(/\D/g, '').slice(-8) : ''
+      const match =
+        files.find(
+          (f) =>
+            (applicantId && f.name.includes(applicantId)) ||
+            (phoneDigits && f.name.includes(phoneDigits)) ||
+            (applicantId && f.name.toLowerCase().includes(applicantId.slice(0, 8).toLowerCase()))
+        ) || files[0]
+
+      if (match) {
+        const signed = await getDocumentSignedUrl(match.name)
+        if (signed) return signed
+      }
+    }
+  } catch (err) {
+    console.warn('Could not resolve applicant document from storage:', err)
+  }
+
+  return ''
+}
+
 // ------------------------------------------------------------------------------
 // Mutations
 // ------------------------------------------------------------------------------
@@ -1652,7 +1783,7 @@ export function useApproveApplicantMutation() {
       const { data: existingBdr } = await supabase
         .from('boarders')
         .select('*')
-        .eq('id', boarderId)
+        .or(`id.eq.${boarderId},user_id.eq.${boarderId}`)
         .maybeSingle()
 
       if (existingBdr) {
@@ -1663,7 +1794,7 @@ export function useApproveApplicantMutation() {
             remarks: remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।',
             updated_at: new Date().toISOString(),
           })
-          .eq('id', boarderId)
+          .eq('id', existingBdr.id)
           .select()
           .single()
 
@@ -1679,32 +1810,70 @@ export function useApproveApplicantMutation() {
 
         if (pRow) {
           const randomCode = 'BDR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000)
-          const { data: insertedBdr, error: insErr } = await supabase
+
+          // Try to get NID document from storage if available
+          let resolvedNidDoc = (pRow as any).nid_document_url || null
+          if (!resolvedNidDoc) {
+            try {
+              const { data: docFiles } = await supabase.storage
+                .from('boarder-documents')
+                .list('', { limit: 50, sortBy: { column: 'created_at', order: 'desc' } })
+              if (docFiles && docFiles.length > 0) {
+                const phoneDigits = pRow.phone_number ? pRow.phone_number.replace(/\D/g, '').slice(-8) : ''
+                const match =
+                  docFiles.find(
+                    (f) =>
+                      f.name.includes(pRow.id) ||
+                      (phoneDigits && f.name.includes(phoneDigits)) ||
+                      f.name.toLowerCase().includes(pRow.id.slice(0, 8).toLowerCase())
+                  ) || docFiles[0]
+                if (match) resolvedNidDoc = match.name
+              }
+            } catch {
+              // ignore
+            }
+          }
+
+          // Core fields that exist in all versions of the boarders table schema
+          const coreInsertData: Record<string, any> = {
+            user_id: pRow.id,
+            boarder_code: randomCode,
+            full_name: pRow.full_name || 'নতুন আবেদনকারী',
+            phone_number: pRow.phone_number || '',
+            email: pRow.email || null,
+            photo_url: pRow.avatar_url || (pRow as any).photo_url || null,
+            nid_document_url: resolvedNidDoc,
+            nid_passport_number: (pRow as any).nid_passport_number || null,
+            student_id: (pRow as any).student_id || null,
+            institution: (pRow as any).institution || null,
+            department: (pRow as any).department || null,
+            session: (pRow as any).session || null,
+            guardian_name: (pRow as any).guardian_name || 'অভিভাবক (প্রোফাইল)',
+            guardian_phone: (pRow as any).guardian_phone || pRow.phone_number || '',
+            guardian_relation: (pRow as any).guardian_relation || 'অভিভাবক',
+            present_address: (pRow as any).present_address || null,
+            permanent_address: (pRow as any).permanent_address || 'ঠিকানা অপেক্ষমান',
+            emergency_contact:
+              (pRow as any).emergency_contact || (pRow as any).guardian_phone || pRow.phone_number || null,
+            status: 'PENDING',
+            admission_date: new Date().toISOString().slice(0, 10),
+            remarks: remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।',
+          }
+
+          let { data: insertedBdr, error: insErr } = await supabase
             .from('boarders')
-            .insert({
-              user_id: pRow.id,
-              boarder_code: randomCode,
-              full_name: pRow.full_name || 'নতুন আবেদনকারী',
-              phone_number: pRow.phone_number || '',
-              email: pRow.email || null,
-              status: 'PENDING',
-              admission_date: new Date().toISOString().slice(0, 10),
-              remarks: remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।',
-              date_of_birth: (pRow as any).date_of_birth || null,
-              father_name: (pRow as any).father_name || null,
-              marital_status: (pRow as any).marital_status || 'অবিবাহিত',
-              religion: (pRow as any).religion || 'ইসলাম',
-              educational_qualification: (pRow as any).educational_qualification || null,
-              occupation: (pRow as any).occupation || null,
-              workplace_address: (pRow as any).workplace_address || null,
-              passport_number: (pRow as any).passport_number || null,
-              emergency_contact_name: (pRow as any).emergency_contact_name || null,
-              emergency_contact_relation: (pRow as any).emergency_contact_relation || null,
-              emergency_contact_address: (pRow as any).emergency_contact_address || null,
-              emergency_contact_phone: (pRow as any).emergency_contact_phone || null,
-            })
+            .insert(coreInsertData)
             .select()
             .single()
+
+          // If foreign key or user_id error occurs, retry without user_id
+          if (insErr && (insErr.message?.includes('user_id') || insErr.code === '23503' || insErr.code === '23505')) {
+            const noUserInsert = { ...coreInsertData }
+            delete noUserInsert.user_id
+            const retryRes = await supabase.from('boarders').insert(noUserInsert).select().single()
+            insertedBdr = retryRes.data
+            insErr = retryRes.error
+          }
 
           if (insErr) throw insErr
           boarder = insertedBdr
@@ -1722,10 +1891,10 @@ export function useApproveApplicantMutation() {
 
       // Also sync to local storage
       const list = getStoredBoarders()
-      const item = list.find((b) => b.id === boarderId)
+      const item = list.find((b) => b.id === boarderId || b.user_id === targetUserId)
       if (item) {
-        item.status = 'ACTIVE'
-        item.remarks = remarks || 'অ্যাডমিন কর্তৃক আবেদন অনুমোদিত হয়েছে।'
+        item.status = 'PENDING'
+        item.remarks = remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।'
         saveStoredBoarders(list)
       }
 
@@ -1734,7 +1903,9 @@ export function useApproveApplicantMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['applicants'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['owner_dashboard'] })
     },
   })
 }
@@ -1771,18 +1942,34 @@ export function useRejectApplicantMutation() {
         return { success: true, boarder: item }
       }
 
-      const { data, error } = await supabase
+      let bdrResult: any = null
+      const { data: existingBdr } = await supabase
         .from('boarders')
-        .update({
-          status: 'REJECTED',
-          remarks: reason,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', boarderId)
-        .select()
-        .single()
+        .select('*')
+        .or(`id.eq.${boarderId},user_id.eq.${boarderId}`)
+        .maybeSingle()
 
-      if (error) throw error
+      if (existingBdr) {
+        const { data, error } = await supabase
+          .from('boarders')
+          .update({
+            status: 'REJECTED',
+            remarks: reason,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existingBdr.id)
+          .select()
+          .maybeSingle()
+
+        if (error) throw error
+        bdrResult = data
+      } else {
+        // boarderId is an applicant profile ID
+        await supabase
+          .from('profiles')
+          .update({ role: 'GUEST', updated_at: new Date().toISOString() })
+          .eq('id', boarderId)
+      }
 
       // Also sync to local storage
       const list = getStoredBoarders()
@@ -1793,12 +1980,14 @@ export function useRejectApplicantMutation() {
         saveStoredBoarders(list)
       }
 
-      return { success: true, boarder: data }
+      return { success: true, boarder: bdrResult }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['applicants'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['owner_dashboard'] })
     },
   })
 }

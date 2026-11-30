@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { getDocumentSignedUrl } from '@/features/boarders/api/useBoarders'
+import {
+  getDocumentSignedUrl,
+  resolveApplicantPhotoUrl,
+  resolveApplicantNidDocument,
+} from '@/features/boarders/api/useBoarders'
 
 describe('boarderDocumentHandling.test.ts - NID & Profile Document URLs', () => {
   it('returns empty string when filePath is empty, null, or undefined', async () => {
@@ -31,5 +35,15 @@ describe('boarderDocumentHandling.test.ts - NID & Profile Document URLs', () => 
   it('returns external valid https URLs directly', async () => {
     const validUrl = 'https://example.com/documents/nid_card_scan.jpg'
     expect(await getDocumentSignedUrl(validUrl)).toBe(validUrl)
+  })
+
+  it('resolves applicant photo url when existing photo url is valid', async () => {
+    const photoUrl = 'https://example.com/avatars/user_123.jpg'
+    expect(await resolveApplicantPhotoUrl('app-1', photoUrl)).toBe(photoUrl)
+  })
+
+  it('resolves applicant nid document url when existing url is valid data url or http url', async () => {
+    const docUrl = 'https://example.com/docs/nid_front.jpg'
+    expect(await resolveApplicantNidDocument('app-1', '01700000000', docUrl)).toBe(docUrl)
   })
 })

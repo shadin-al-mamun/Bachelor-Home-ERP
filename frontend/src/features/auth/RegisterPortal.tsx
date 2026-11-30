@@ -248,7 +248,8 @@ export const RegisterPortal: React.FC = () => {
         if (photoFile) {
           try {
             const ext = photoFile.name.split('.').pop() || 'jpg'
-            const pPath = `avatars/${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`
+            const userTag = createdUserId ? createdUserId.replace(/-/g, '').slice(0, 8) : Date.now()
+            const pPath = `avatars/${userTag}_${Date.now()}.${ext}`
             const { data: pData, error: pErr } = await supabase.storage
               .from('avatars')
               .upload(pPath, photoFile, { upsert: true, cacheControl: '3600' })
@@ -267,7 +268,8 @@ export const RegisterPortal: React.FC = () => {
         if (documentFile) {
           try {
             const cleanName = documentFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-            const dPath = `nid_${Date.now()}_${cleanName}`
+            const userTag = createdUserId ? createdUserId.replace(/-/g, '').slice(0, 8) : Date.now()
+            const dPath = `nid_${userTag}_${Date.now()}_${cleanName}`
             const { data: dData, error: dErr } = await supabase.storage
               .from('boarder-documents')
               .upload(dPath, documentFile, { upsert: true, cacheControl: '3600' })
