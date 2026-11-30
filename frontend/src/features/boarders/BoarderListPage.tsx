@@ -7,7 +7,7 @@ import AllocateSeatModal from '@/features/accommodation/components/AllocateSeatM
 import Badge from '@/components/common/Badge'
 import Button from '@/components/common/Button'
 import Input from '@/components/common/Input'
-import { formatDateBn } from '@/utils/date'
+import { formatDateBn, getDhakaTodayStr } from '@/utils/date'
 import type { BoarderStatus } from '@/types/database'
 import {
   Users,
@@ -99,7 +99,7 @@ export const BoarderListPage: React.FC = () => {
   const getBoarderFlatInfo = (boarder: BoarderWithRelations) => {
     // If boarder has left or has no active allocation, they don't occupy a residential flat
     // But if boarder has a scheduled departure date today or in future, they are still residing!
-    const today = new Date().toISOString().slice(0, 10)
+    const today = getDhakaTodayStr()
     const hasFutureDeparture = Boolean(boarder.leaving_date && boarder.leaving_date >= today)
     if (boarder.status === 'LEFT' && !hasFutureDeparture) return null
 
@@ -263,7 +263,7 @@ export const BoarderListPage: React.FC = () => {
       (alloc as any)?.remarks?.includes('স্টাফ') ||
       (alloc as any)?.remarks?.includes('কর্মচারী')
     )
-    const today = new Date().toISOString().slice(0, 10)
+    const today = getDhakaTodayStr()
     const hasFutureDeparture = Boolean(boarder.leaving_date && boarder.leaving_date >= today)
     const hasSeat = Boolean(alloc && alloc.seat && (boarder.status !== 'LEFT' || hasFutureDeparture))
 

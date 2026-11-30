@@ -4,7 +4,7 @@ import { Button } from '@/components/common/Button'
 import { Input } from '@/components/common/Input'
 import { useAccommodation, useSeats, type RoomWithSeats, type FlatWithRooms, type BuildingWithFlats } from '../api/useAccommodation'
 import { useTransferSeatMutation } from '../api/useSeatAllocations'
-import { formatCurrencyBn } from '@/utils/date'
+import { formatCurrencyBn, getDhakaTodayStr } from '@/utils/date'
 import type { Seat } from '@/types/database'
 import { ArrowRightLeft, AlertCircle, CheckCircle2 } from 'lucide-react'
 
@@ -39,7 +39,7 @@ export const TransferSeatModal: React.FC<TransferSeatModalProps> = ({
   const { data: seatMatrix = [] } = useAccommodation()
   const { data: directSeats = [] } = useSeats({ status: 'AVAILABLE' })
   const [newSeatId, setNewSeatId] = useState('')
-  const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().slice(0, 10))
+  const [effectiveDate, setEffectiveDate] = useState(getDhakaTodayStr())
   const [reason, setReason] = useState('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isSuccess, setIsSuccess] = useState(false)
@@ -88,7 +88,7 @@ export const TransferSeatModal: React.FC<TransferSeatModalProps> = ({
       setIsSuccess(false)
       setNewSeatId('')
       setReason('')
-      setEffectiveDate(new Date().toISOString().slice(0, 10))
+      setEffectiveDate(getDhakaTodayStr())
     }
   }, [isOpen])
 

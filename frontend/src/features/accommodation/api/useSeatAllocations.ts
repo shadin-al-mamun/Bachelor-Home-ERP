@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
+import { getDhakaTodayStr } from '@/utils/date'
 
 export interface AllocateSeatParams {
   boarderId: string
@@ -91,7 +92,7 @@ export function useAllocateSeatMutation() {
                   phone_number: profileRow.phone_number || '',
                   email: profileRow.email || null,
                   status: 'ACTIVE',
-                  admission_date: params.startDate || new Date().toISOString().slice(0, 10),
+                  admission_date: params.startDate || getDhakaTodayStr(),
                 })
                 .select('id')
                 .single()
@@ -116,7 +117,7 @@ export function useAllocateSeatMutation() {
               status: 'ACTIVE',
               user_id: targetUserId || existingBoarder.user_id,
               remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
-              admission_date: params.startDate || new Date().toISOString().slice(0, 10),
+              admission_date: params.startDate || getDhakaTodayStr(),
               updated_at: new Date().toISOString(),
             })
             .eq('id', existingBoarder.id)
@@ -167,7 +168,7 @@ export function useAllocateSeatMutation() {
             .from('allocations')
             .update({
               status: 'ENDED',
-              end_date: params.startDate || new Date().toISOString().slice(0, 10),
+              end_date: params.startDate || getDhakaTodayStr(),
               updated_at: new Date().toISOString(),
               cancellation_reason: 'অতীত টেস্ট/সিস্টেম রিসেট পরবর্তী স্বয়ংক্রিয় সংশোধন (Cleaned stale allocation)',
             })
@@ -228,7 +229,7 @@ export function useAllocateSeatMutation() {
           latestSeat.active_allocation.some(
             (a: any) => {
               if (a.status !== 'ACTIVE') return false
-              if (a.end_date && a.end_date < (params.startDate || new Date().toISOString().slice(0, 10))) return false
+              if (a.end_date && a.end_date < (params.startDate || getDhakaTodayStr())) return false
               if (a.boarder && (a.boarder as any).status === 'LEFT') return false
               const isSamePerson =
                 a.boarder_id === effectiveBoarderId ||
@@ -247,7 +248,7 @@ export function useAllocateSeatMutation() {
           .from('allocations')
           .update({
             status: 'ENDED',
-            end_date: params.startDate || new Date().toISOString().slice(0, 10),
+            end_date: params.startDate || getDhakaTodayStr(),
             updated_at: new Date().toISOString(),
             cancellation_reason: 'সিট পুনঃবরাদ্দকালীন পুরনো রেকর্ড সমাপ্ত',
           })
@@ -258,7 +259,7 @@ export function useAllocateSeatMutation() {
           .from('allocations')
           .update({
             status: 'ENDED',
-            end_date: params.startDate || new Date().toISOString().slice(0, 10),
+            end_date: params.startDate || getDhakaTodayStr(),
             updated_at: new Date().toISOString(),
             cancellation_reason: 'নতুন সিট বরাদ্দকালীন পুরনো রেকর্ড সমাপ্ত',
           })
@@ -296,7 +297,7 @@ export function useAllocateSeatMutation() {
           .update({
             status: 'ACTIVE',
             remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
-            admission_date: params.startDate || new Date().toISOString().slice(0, 10),
+            admission_date: params.startDate || getDhakaTodayStr(),
             updated_at: new Date().toISOString(),
           })
           .eq('id', effectiveBoarderId)
@@ -613,7 +614,7 @@ export function useCancelAllocationMutation() {
       // 3. Fallback: Direct table update if RPC failed or no allocation ID was found
       if (params.seatId) {
         let boarderIdToUpdate: string | null = null
-        const today = new Date().toISOString().slice(0, 10)
+        const today = getDhakaTodayStr()
         const isFuture = Boolean(params.endDate && params.endDate > today)
 
         if (isValidUuid(allocId)) {

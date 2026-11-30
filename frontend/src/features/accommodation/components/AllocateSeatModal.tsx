@@ -6,7 +6,7 @@ import { useAccommodation, type RoomWithSeats, type FlatWithRooms, type Building
 import { useBoarders } from '@/features/boarders/api/useBoarders'
 import { useStaffMembers } from '@/features/hr/api/useHR'
 import { useAllocateSeatMutation } from '../api/useSeatAllocations'
-import { formatCurrencyBn, formatDateBn } from '@/utils/date'
+import { formatCurrencyBn, formatDateBn, getDhakaTodayStr } from '@/utils/date'
 import type { Seat } from '@/types/database'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import {
@@ -66,7 +66,7 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
   const [monthlyRent, setMonthlyRent] = useState<number>(0)
   const [securityDeposit, setSecurityDeposit] = useState<number>(5000)
   const [isOpeningDepositPaid, setIsOpeningDepositPaid] = useState<boolean>(false)
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10))
+  const [startDate, setStartDate] = useState(getDhakaTodayStr())
   const [remarks, setRemarks] = useState('')
   const [includeFreeMeal, setIncludeFreeMeal] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -340,7 +340,7 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
                 guardian_phone: effectivePhone,
                 permanent_address: 'হোস্টেল স্টাফ আবাসন',
                 status: 'ACTIVE',
-                admission_date: startDate || new Date().toISOString().slice(0, 10),
+                admission_date: startDate || getDhakaTodayStr(),
                 remarks: remarks.trim() || defaultStaffRemarks,
               })
               .select('id')

@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import type { Boarder, BoarderStatus, AllocationStatus, AllocationHistory, BoarderCharge } from '@/types/database'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { filterBoardersForManager } from '@/utils/managerScoping'
+import { getDhakaTodayStr } from '@/utils/date'
 
 export interface BoarderWithRelations extends Boarder {
   active_allocation?: {
@@ -71,7 +72,7 @@ export async function syncDepartureNoticeAllocations() {
   isSyncingNotices = true
 
   try {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = getDhakaTodayStr()
 
     // 1. Try authoritative RPC fn_expire_past_departure_notices first
     try {
@@ -192,7 +193,7 @@ export async function syncDepartureNoticeAllocations() {
 // Helper to resolve current active occupant vs advance upcoming booking for a boarder
 export function resolveBoarderActiveAllocation(rawAlloc: any, todayStr?: string) {
   if (!rawAlloc) return null
-  const today = todayStr || new Date().toISOString().slice(0, 10)
+  const today = todayStr || getDhakaTodayStr()
   const allocList: any[] = Array.isArray(rawAlloc) ? rawAlloc.flat(Infinity) : [rawAlloc]
   if (allocList.length === 0) return null
 
@@ -1047,7 +1048,7 @@ export function useBoarders(filters?: BoarderFilters) {
         return digits.length >= 10 ? digits.slice(-10) : digits
       }
 
-      const today = new Date().toISOString().slice(0, 10)
+      const today = getDhakaTodayStr()
 
       // =========================================================================
       // ULTRA-FAST PENDING APPLICATION PIPELINE (LIGHTWEIGHT & CONCURRENT)
@@ -1759,7 +1760,7 @@ export function useBoarder(id?: string) {
       const advanceBalance = Math.max(0, totalPaid - totalBilled)
 
       // Compute real-time Opt-Out meal summary for the current month
-      const todayStr = new Date().toISOString().slice(0, 10)
+      const todayStr = getDhakaTodayStr()
       const startOfMonth = todayStr.slice(0, 7) + '-01'
       const admitDate = data.admission_date || activeAlloc?.start_date || startOfMonth
       const effectiveStart = admitDate > startOfMonth ? admitDate : startOfMonth
@@ -2116,7 +2117,7 @@ export function useApproveApplicantMutation() {
             emergency_contact:
               (pRow as any).emergency_contact || (pRow as any).guardian_phone || pRow.phone_number || null,
             status: 'PENDING',
-            admission_date: new Date().toISOString().slice(0, 10),
+            admission_date: getDhakaTodayStr(),
             remarks: remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।',
           }
 
@@ -2481,7 +2482,7 @@ export function useDeleteBoarderMutation() {
             .from('allocations')
             .update({
               status: 'ENDED',
-              end_date: new Date().toISOString().slice(0, 10),
+              end_date: getDhakaTodayStr(),
               cancellation_reason: 'প্রশাসক কর্তৃক বোর্ডার অ্যাকাউন্ট অপসারিত',
               updated_at: new Date().toISOString(),
             })

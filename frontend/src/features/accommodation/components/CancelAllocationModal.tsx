@@ -6,7 +6,7 @@ import { useCancelAllocationMutation } from '../api/useSeatAllocations'
 import { AlertTriangle, LogOut, CheckCircle2, Loader2, AlertCircle, Banknote, ShieldCheck } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
-import { formatCurrencyBn, formatDateBn } from '@/utils/date'
+import { formatCurrencyBn, formatDateBn, getDhakaTodayStr } from '@/utils/date'
 import { useFinancialAccounts } from '@/features/billing/api/useReceipts'
 import { useRecordExpenseMutation, EXPENSE_CATEGORY_UUIDS } from '@/features/expenses/api/useExpenses'
 
@@ -31,7 +31,7 @@ export const CancelAllocationModal: React.FC<CancelAllocationModalProps> = ({
   allocation,
 }) => {
   const [actionType, setActionType] = useState<'ENDED' | 'CANCELLED'>('ENDED')
-  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(getDhakaTodayStr())
   const [reason, setReason] = useState('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isSuccess, setIsSuccess] = useState(false)
@@ -274,11 +274,11 @@ export const CancelAllocationModal: React.FC<CancelAllocationModalProps> = ({
       setIsSuccess(false)
       setReason('')
       setActionType('ENDED')
-      setEndDate(new Date().toISOString().slice(0, 10))
+      setEndDate(getDhakaTodayStr())
     }
   }, [isOpen])
 
-  const todayStr = new Date().toISOString().slice(0, 10)
+  const todayStr = getDhakaTodayStr()
   const isFutureDeparture = Boolean(endDate && endDate > todayStr)
 
   useEffect(() => {
@@ -322,7 +322,7 @@ export const CancelAllocationModal: React.FC<CancelAllocationModalProps> = ({
 
       // If deposit refund is selected (only on actual/today departure, never on future advance notice)
       if (!isFutureDeparture && shouldRefundDeposit && refundAmount > 0 && refundAccountId) {
-        const today = new Date().toISOString().slice(0, 10)
+        const today = getDhakaTodayStr()
         const deposit = duesData?.securityDeposit || 0
         const advance = duesData?.advanceBalance || 0
         const due = duesData?.outstandingDue || 0
@@ -389,7 +389,7 @@ export const CancelAllocationModal: React.FC<CancelAllocationModalProps> = ({
           <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 text-xs flex items-center gap-2.5">
             <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
             <span>
-              {endDate > new Date().toISOString().slice(0, 10)
+              {endDate > todayStr
                 ? `অগ্রিম প্রস্থান নোটিশ সংরক্ষিত হয়েছে! বর্ডার ${formatDateBn(endDate)} তারিখ পর্যন্ত এই সিটে বহাল থাকবেন এবং সফটওয়্যার স্বয়ংক্রিয়ভাবে পরবর্তী দিন থেকে সিটটিকে অগ্রিম বরাদ্দের সুযোগ দেবে।`
                 : 'বরাদ্দ সমাপ্তি সফল হয়েছে! সিটটি পুনরায় খালি (AVAILABLE) হিসেবে চিহ্নিত হয়েছে এবং সফটওয়্যার অ্যাক্সেস প্রত্যাহার করা হয়েছে।'}
             </span>
@@ -600,7 +600,7 @@ export const CancelAllocationModal: React.FC<CancelAllocationModalProps> = ({
             required
             className="text-xs"
           />
-          {endDate > new Date().toISOString().slice(0, 10) && (
+          {endDate > todayStr && (
             <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-400" />
               <div className="space-y-0.5">

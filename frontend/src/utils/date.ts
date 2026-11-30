@@ -15,6 +15,17 @@ export function getDhakaNow(): dayjs.Dayjs {
 }
 
 /**
+ * Returns today's date in YYYY-MM-DD format strictly in Asia/Dhaka timezone (UTC+6)
+ */
+export function getDhakaTodayStr(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: DHAKA_TIMEZONE }).format(new Date())
+  } catch {
+    return dayjs().tz(DHAKA_TIMEZONE).format('YYYY-MM-DD')
+  }
+}
+
+/**
  * Format a date string or object into standard display format in Asia/Dhaka timezone
  */
 export function formatDhakaDate(date: string | Date | dayjs.Dayjs, formatStr = 'DD MMM YYYY, hh:mm A'): string {

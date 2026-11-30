@@ -1,7 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import dayjs from 'dayjs'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import type { Building, Flat, Room, Seat, SeatStatus } from '@/types/database'
 import { useAuthStore } from '@/app/store/useAuthStore'
+import { getDhakaTodayStr } from '@/utils/date'
 
 // Initial baseline mock data mirrored from 20261015000007_seed_initial_data.sql
 let mockBuildings: Building[] = [
@@ -550,7 +552,7 @@ export function getBoarderObj(alloc: any) {
 
 // Helper to resolve current active occupant, departure notice, and upcoming future allocation
 export function enrichSeatAllocations(s: any, todayStr?: string) {
-  const today = todayStr || new Date().toISOString().slice(0, 10)
+  const today = todayStr || getDhakaTodayStr()
   const rawAllocs: any[] = Array.isArray(s.allocations) ? s.allocations : []
 
   // Normalize all allocations so that .boarder is consistently an object (or null)
@@ -633,9 +635,7 @@ export function enrichSeatAllocations(s: any, todayStr?: string) {
 
   let vacantFromDate: string | null = null
   if (hasNotice && vacateDate) {
-    const d = new Date(vacateDate)
-    d.setDate(d.getDate() + 1)
-    vacantFromDate = d.toISOString().slice(0, 10)
+    vacantFromDate = dayjs(vacateDate).add(1, 'day').format('YYYY-MM-DD')
   }
 
   // Determine effective seat status

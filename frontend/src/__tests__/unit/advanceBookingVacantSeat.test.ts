@@ -95,7 +95,8 @@ describe('Seat Allocation Enrichment - Vacant Advance Booking vs Handover', () =
       ],
     }
 
-    const enriched = enrichSeatAllocations(seatB1)
+    // When evaluated during handover period (e.g. 24 Nov 2026)
+    const enriched = enrichSeatAllocations(seatB1, '2026-11-24')
 
     // Current occupant is Al-Imran with notice
     expect(enriched.occupant_name).toBe('আল-ইমরান')
@@ -222,5 +223,46 @@ describe('Seat Allocation Enrichment - Vacant Advance Booking vs Handover', () =
     expect(enriched.occupant_name).toBeNull()
     expect(enriched.occupant_code).toBeNull()
     expect(enriched.has_notice_to_vacate).toBe(false)
+  })
+
+  it('correctly transitions upcoming booking to active occupant when start_date is today (e.g. 01 Dec 2026)', () => {
+    const seatDec1 = {
+      id: 'seat-dec-1',
+      seat_code: 'Seat 207-R-A-S-3',
+      seat_name: 'Seat 207-R-A-S-3',
+      seat_type: 'SINGLE_BED',
+      default_rent: 2900,
+      status: 'AVAILABLE',
+      allocations: [
+        {
+          id: 'alloc-sohel',
+          boarder_id: 'bdr-sohel',
+          seat_id: 'seat-dec-1',
+          status: 'ACTIVE',
+          monthly_rent: 2900,
+          start_date: '2026-12-01',
+          end_date: null,
+          boarder: {
+            id: 'bdr-sohel',
+            full_name: 'সোহেল আরাফাত',
+            boarder_code: 'BDR-2026-5596',
+            phone_number: '01712394767',
+            status: 'ACTIVE',
+            leaving_date: null,
+          },
+        },
+      ],
+    }
+
+    // When evaluated on 01 Dec 2026 in Dhaka timezone
+    const enriched = enrichSeatAllocations(seatDec1, '2026-12-01')
+
+    // Must be OCCUPIED with Sohel Arafat as the current occupant!
+    expect(enriched.status).toBe('OCCUPIED')
+    expect(enriched.occupant_name).toBe('সোহেল আরাফাত')
+    expect(enriched.occupant_code).toBe('BDR-2026-5596')
+    expect(enriched.occupant_id).toBe('bdr-sohel')
+    expect(enriched.has_upcoming_allocation).toBe(false)
+    expect(enriched.upcoming_occupant_name).toBeNull()
   })
 })
