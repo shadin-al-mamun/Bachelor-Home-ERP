@@ -44,12 +44,12 @@ export function useAllocateSeatMutation() {
 
       let effectiveBoarderId = params.boarderId
 
-      // 1. Prepare boarder: if boarder is currently PENDING or only in public.profiles, activate them
+      // 1. Prepare boarder: look up by boarders.id OR boarders.user_id to ensure real boarder ID is resolved
       try {
-        const { data: existingBoarder } = await supabase
+        let { data: existingBoarder } = await supabase
           .from('boarders')
           .select('id, status, user_id, email, phone_number')
-          .eq('id', effectiveBoarderId)
+          .or(`id.eq.${effectiveBoarderId},user_id.eq.${effectiveBoarderId}`)
           .maybeSingle()
 
         if (!existingBoarder) {
@@ -61,44 +61,46 @@ export function useAllocateSeatMutation() {
             .maybeSingle()
 
           if (profileRow) {
-            const randomCode = 'BDR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000)
-            const { data: createdBdr, error: insErr } = await supabase
-              .from('boarders')
-              .insert({
-                user_id: profileRow.id,
-                boarder_code: randomCode,
-                full_name: profileRow.full_name || 'নতুন বোর্ডার',
-                phone_number: profileRow.phone_number || '',
-                email: profileRow.email || null,
-                status: 'ACTIVE',
-                admission_date: params.startDate || new Date().toISOString().slice(0, 10),
-              })
-              .select('id')
-              .single()
+            // Check by email or phone in boarders to avoid duplicate row
+            const orFilters = [
+              profileRow.email ? `email.eq.${profileRow.email}` : null,
+              profileRow.phone_number ? `phone_number.eq.${profileRow.phone_number}` : null,
+            ].filter(Boolean).join(',')
 
-            if (!insErr && createdBdr) {
-              effectiveBoarderId = createdBdr.id
-              // Only update profile role to BOARDER if not already staff/admin
-              if (!['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'STAFF', 'COOK', 'CLEANER'].includes(profileRow.role)) {
-                await supabase
-                  .from('profiles')
-                  .update({ role: 'BOARDER', updated_at: new Date().toISOString() })
-                  .eq('id', profileRow.id)
-              }
+            let bdrMatch: any = null
+            if (orFilters) {
+              const res = await supabase.from('boarders').select('id, status, user_id').or(orFilters).maybeSingle()
+              bdrMatch = res.data
+            }
 
-              // Ensure auth account is confirmed
-              try {
-                await supabase.rpc('confirm_user_account', {
-                  p_email: profileRow.email || null,
-                  p_phone: profileRow.phone_number || null,
+            if (bdrMatch) {
+              existingBoarder = bdrMatch
+              effectiveBoarderId = bdrMatch.id
+            } else {
+              const randomCode = 'BDR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000)
+              const { data: createdBdr } = await supabase
+                .from('boarders')
+                .insert({
+                  user_id: profileRow.id,
+                  boarder_code: randomCode,
+                  full_name: profileRow.full_name || 'নতুন বোর্ডার',
+                  phone_number: profileRow.phone_number || '',
+                  email: profileRow.email || null,
+                  status: 'ACTIVE',
+                  admission_date: params.startDate || new Date().toISOString().slice(0, 10),
                 })
-              } catch {
-                // ignore
+                .select('id')
+                .single()
+
+              if (createdBdr) {
+                effectiveBoarderId = createdBdr.id
               }
             }
           }
-        } else if (existingBoarder.status === 'PENDING') {
-          // Transition pending boarder to ACTIVE upon seat allocation
+        }
+
+        if (existingBoarder) {
+          effectiveBoarderId = existingBoarder.id
           await supabase
             .from('boarders')
             .update({
@@ -106,20 +108,21 @@ export function useAllocateSeatMutation() {
               admission_date: params.startDate || new Date().toISOString().slice(0, 10),
               updated_at: new Date().toISOString(),
             })
-            .eq('id', effectiveBoarderId)
+            .eq('id', existingBoarder.id)
 
-          if (existingBoarder.user_id) {
+          const targetUserId = existingBoarder.user_id || effectiveBoarderId
+          if (targetUserId) {
             const { data: userProf } = await supabase
               .from('profiles')
               .select('role')
-              .eq('id', existingBoarder.user_id)
+              .eq('id', targetUserId)
               .maybeSingle()
 
             if (!userProf || !['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'STAFF', 'COOK', 'CLEANER'].includes(userProf.role)) {
               await supabase
                 .from('profiles')
                 .update({ role: 'BOARDER', updated_at: new Date().toISOString() })
-                .eq('id', existingBoarder.user_id)
+                .eq('id', targetUserId)
             }
 
             // Auto-confirm auth user account
@@ -137,24 +140,112 @@ export function useAllocateSeatMutation() {
         console.warn('Boarder preparation before allocation warning:', prepErr)
       }
 
+      // 1.b Auto-heal stale active allocations on this seat if the seat is marked AVAILABLE
+      try {
+        const { data: seatInfo } = await supabase
+          .from('seats')
+          .select('id, status')
+          .eq('id', params.seatId)
+          .single()
+
+        if (seatInfo && seatInfo.status === 'AVAILABLE') {
+          await supabase
+            .from('allocations')
+            .update({
+              status: 'ENDED',
+              end_date: params.startDate || new Date().toISOString().slice(0, 10),
+              updated_at: new Date().toISOString(),
+              cancellation_reason: 'অতীত টেস্ট/সিস্টেম রিসেট পরবর্তী স্বয়ংক্রিয় সংশোধন (Cleaned stale allocation)',
+            })
+            .eq('seat_id', params.seatId)
+            .eq('status', 'ACTIVE')
+        }
+      } catch (staleErr) {
+        console.warn('Could not auto-clean stale seat allocation:', staleErr)
+      }
+
       // 2. Execute seat allocation via RPC
       let newAllocationId: string = ''
-      const { data, error } = await supabase.rpc('fn_allocate_seat', {
-        p_boarder_id: effectiveBoarderId,
-        p_seat_id: params.seatId,
-        p_monthly_rent: params.monthlyRent,
-        p_security_deposit: params.securityDeposit || 0,
-        p_start_date: params.startDate,
-        p_remarks: params.remarks || null,
-      })
+      let rpcSucceeded = false
 
-      if (error) {
-        if (error.message.includes('duplicate key') || error.code === '23505') {
+      try {
+        const { data, error } = await supabase.rpc('fn_allocate_seat', {
+          p_boarder_id: effectiveBoarderId,
+          p_seat_id: params.seatId,
+          p_monthly_rent: params.monthlyRent,
+          p_security_deposit: params.securityDeposit || 0,
+          p_start_date: params.startDate,
+          p_remarks: params.remarks || null,
+        })
+
+        if (!error && data) {
+          newAllocationId = data
+          rpcSucceeded = true
+        } else if (error) {
+          console.warn('fn_allocate_seat RPC error, executing resilient fallback:', error.message)
+        }
+      } catch (rpcErr) {
+        console.warn('fn_allocate_seat execution exception, executing fallback:', rpcErr)
+      }
+
+      // 2.b High-resilience Direct Allocation Fallback
+      if (!rpcSucceeded) {
+        // Check if the seat is genuinely occupied by another real active boarder
+        const { data: latestSeat } = await supabase
+          .from('seats')
+          .select(`
+            id,
+            status,
+            active_allocation:allocations(
+              id,
+              status,
+              boarder_id,
+              end_date,
+              boarder:boarders(full_name)
+            )
+          `)
+          .eq('id', params.seatId)
+          .single()
+
+        const hasRealOtherOccupant =
+          latestSeat &&
+          latestSeat.status === 'OCCUPIED' &&
+          Array.isArray(latestSeat.active_allocation) &&
+          latestSeat.active_allocation.some(
+            (a: any) =>
+              a.status === 'ACTIVE' &&
+              a.boarder_id !== effectiveBoarderId &&
+              (!a.end_date || a.end_date >= (params.startDate || new Date().toISOString().slice(0, 10)))
+          )
+
+        if (hasRealOtherOccupant) {
           throw new Error('এই সিটটি ইতিমধ্যেই অন্য একজন ব্যবস্থাপক কর্তৃক বরাদ্দ করা হয়েছে। অন্য সিট নির্বাচন করুন।')
         }
 
-        console.warn('fn_allocate_seat RPC failed, executing direct allocation fallback:', error.message)
-        // Direct allocation fallback if RPC has constraint or schema differences
+        // Clean any stale active allocations on this seat and for this boarder so unique constraint is guaranteed free
+        await supabase
+          .from('allocations')
+          .update({
+            status: 'ENDED',
+            end_date: params.startDate || new Date().toISOString().slice(0, 10),
+            updated_at: new Date().toISOString(),
+            cancellation_reason: 'সিট পুনঃবরাদ্দকালীন পুরনো রেকর্ড সমাপ্ত',
+          })
+          .eq('seat_id', params.seatId)
+          .eq('status', 'ACTIVE')
+
+        await supabase
+          .from('allocations')
+          .update({
+            status: 'ENDED',
+            end_date: params.startDate || new Date().toISOString().slice(0, 10),
+            updated_at: new Date().toISOString(),
+            cancellation_reason: 'নতুন সিট বরাদ্দকালীন পুরনো রেকর্ড সমাপ্ত',
+          })
+          .eq('boarder_id', effectiveBoarderId)
+          .eq('status', 'ACTIVE')
+
+        // Direct allocation insert
         const { data: directAlloc, error: directErr } = await supabase
           .from('allocations')
           .insert({
@@ -170,7 +261,7 @@ export function useAllocateSeatMutation() {
           .single()
 
         if (directErr) {
-          throw new Error(error.message || directErr.message || 'সিট বরাদ্দ সম্পন্ন করতে সমস্যা হয়েছে।')
+          throw new Error(directErr.message || 'সিট বরাদ্দ সম্পন্ন করতে সমস্যা হয়েছে।')
         }
 
         // Update seat status to OCCUPIED
@@ -179,9 +270,17 @@ export function useAllocateSeatMutation() {
           .update({ status: 'OCCUPIED', updated_at: new Date().toISOString() })
           .eq('id', params.seatId)
 
+        // Ensure boarder status is ACTIVE
+        await supabase
+          .from('boarders')
+          .update({
+            status: 'ACTIVE',
+            admission_date: params.startDate || new Date().toISOString().slice(0, 10),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', effectiveBoarderId)
+
         newAllocationId = directAlloc.id
-      } else {
-        newAllocationId = data
       }
 
       // 3. If this is an existing boarder whose security deposit was already paid offline,
