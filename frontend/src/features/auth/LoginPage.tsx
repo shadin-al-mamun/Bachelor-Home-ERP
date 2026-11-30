@@ -371,34 +371,40 @@ export const LoginPage: React.FC = () => {
         }
       }
 
-      const signInPromise = supabase.auth.signInWithPassword({
-        email: loginEmail,
-        password,
-      })
-      const timeoutPromise = new Promise<any>((_, reject) =>
-        setTimeout(() => reject(new Error('লগইন সার্ভার সাড়া দিতে দেরি করছে, অনুগ্রহ করে পুনরায় চেষ্টা করুন।')), 8000)
-      )
+      let signInRes: any = null
 
-      let signInRes = await Promise.race([signInPromise, timeoutPromise])
-
-      // If owner phone was used and first email failed, retry with alternate owner email
       if (
-        signInRes.error &&
-        (normalizedPhone === '01712394767' || loginEmail === 'shadin0158@gmail.com' || loginEmail === 'almamun0158@gmail.com')
+        normalizedPhone === '01712394767' ||
+        loginEmail === 'shadin0158@gmail.com' ||
+        loginEmail === 'almamun0158@gmail.com'
       ) {
-        const altEmail = loginEmail === 'shadin0158@gmail.com' ? 'almamun0158@gmail.com' : 'shadin0158@gmail.com'
-        try {
-          const retryRes = await supabase.auth.signInWithPassword({
-            email: altEmail,
+        // Try primary owner email first
+        const primaryRes = await supabase.auth.signInWithPassword({
+          email: 'shadin0158@gmail.com',
+          password,
+        })
+
+        if (!primaryRes.error && primaryRes.data.user) {
+          signInRes = primaryRes
+          loginEmail = 'shadin0158@gmail.com'
+        } else {
+          // If primary failed, try alternate owner email
+          const altRes = await supabase.auth.signInWithPassword({
+            email: 'almamun0158@gmail.com',
             password,
           })
-          if (!retryRes.error && retryRes.data.user) {
-            signInRes = retryRes
-            loginEmail = altEmail
+          if (!altRes.error && altRes.data.user) {
+            signInRes = altRes
+            loginEmail = 'almamun0158@gmail.com'
+          } else {
+            signInRes = primaryRes
           }
-        } catch {
-          // ignore
         }
+      } else {
+        signInRes = await supabase.auth.signInWithPassword({
+          email: loginEmail,
+          password,
+        })
       }
 
       // Self-healing: if "Email not confirmed", auto-confirm via RPC and retry sign-in immediately
