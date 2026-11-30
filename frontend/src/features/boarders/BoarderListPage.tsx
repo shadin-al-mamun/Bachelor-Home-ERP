@@ -32,7 +32,7 @@ import {
 import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
 
 export const BoarderListPage: React.FC = () => {
-  const [selectedStatus, setSelectedStatus] = useState<BoarderStatus | 'ALL'>('ALL')
+  const [selectedStatus, setSelectedStatus] = useState<BoarderStatus | 'ALL'>('ACTIVE')
   const [selectedFlat, setSelectedFlat] = useState<string>('ALL')
   const [viewMode, setViewMode] = useState<'flat' | 'table'>('flat')
   const [collapsedFlats, setCollapsedFlats] = useState<Record<string, boolean>>({})
@@ -43,13 +43,29 @@ export const BoarderListPage: React.FC = () => {
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState(false)
   const [noticeTargetBoarder, setNoticeTargetBoarder] = useState<{ id: string; name: string } | null>(null)
 
-  const { data: boarders = [], isLoading } = useBoarders({
-    status: selectedStatus,
-    search: searchQuery,
-  })
+  // Single authoritative fetch with React Query caching
+  const { data: allBoarders = [], isLoading } = useBoarders({ status: 'ALL' })
+
+  // Real-time client-side filtered boarders (zero network latency on tab click/search)
+  const boarders = React.useMemo(() => {
+    let result = allBoarders
+    if (selectedStatus !== 'ALL') {
+      result = result.filter((b) => b.status === selectedStatus)
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim()
+      result = result.filter(
+        (b) =>
+          b.full_name?.toLowerCase().includes(q) ||
+          b.phone_number?.includes(q) ||
+          b.boarder_code?.toLowerCase().includes(q) ||
+          (b.institution && b.institution.toLowerCase().includes(q))
+      )
+    }
+    return result
+  }, [allBoarders, selectedStatus, searchQuery])
 
   // Metrics for overview cards
-  const { data: allBoarders = [] } = useBoarders({ status: 'ALL' })
   const totalCount = allBoarders.length
   const activeCount = allBoarders.filter((b) => b.status === 'ACTIVE').length
   const pendingCount = allBoarders.filter((b) => b.status === 'PENDING').length
@@ -208,6 +224,7 @@ export const BoarderListPage: React.FC = () => {
   }, [flatGroups, selectedFlat])
 
   const showUnallocated =
+    selectedStatus !== 'ACTIVE' &&
     (selectedFlat === 'ALL' || selectedFlat === 'UNALLOCATED') &&
     unallocatedBoarders.length > 0
 

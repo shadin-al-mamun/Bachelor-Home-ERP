@@ -1005,6 +1005,8 @@ export function useBoarders(filters?: BoarderFilters) {
 
   return useQuery({
     queryKey: ['boarders', filters, isManager, assignedFlats],
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
     queryFn: async (): Promise<BoarderWithRelations[]> => {
       if (!isSupabaseConfigured) {
         const remote = await fetchRemoteBoarders()
@@ -1035,9 +1037,6 @@ export function useBoarders(filters?: BoarderFilters) {
 
       // --- When Supabase is configured: Query Real Supabase Database ---
       let data: any[] | null = null
-
-      // Trigger non-blocking database self-healing for departure notices
-      syncDepartureNoticeAllocations().catch(() => {})
 
       // 1. Try authoritative SECURITY DEFINER RPC first (bypasses RLS issues)
       try {
@@ -1159,15 +1158,6 @@ export function useBoarders(filters?: BoarderFilters) {
         return digits.length >= 10 ? digits.slice(-10) : digits
       }
 
-      // Safe background auto-heal helper
-      const safeBackgroundHeal = async (op: Promise<any> | PromiseLike<any>) => {
-        try {
-          await op
-        } catch {
-          // Ignore background auto-heal errors
-        }
-      }
-
       const today = new Date().toISOString().slice(0, 10)
 
       // 1.c Authoritative allocations pre-fetch: Query ALL active or upcoming allocations across the hostel
@@ -1223,7 +1213,7 @@ export function useBoarders(filters?: BoarderFilters) {
         allocsByBoarder.get(a.boarder_id)!.push(a)
       })
 
-      // 1.d Attach active allocations to existing boarders in data and heal status/remarks
+      // 1.d Attach active allocations to existing boarders in data (pure in-memory enrichment)
       data = (data || []).map((b: any) => {
         const matchedAllocs =
           allocsByBoarder.get(b.id) ||
@@ -1236,21 +1226,10 @@ export function useBoarders(filters?: BoarderFilters) {
               : [b.active_allocation]
             : []
 
-          // Auto-heal status and remarks in memory and DB
           b.status = 'ACTIVE'
           if (!b.remarks || b.remarks.includes('সিট বরাদ্দের অপেক্ষায়') || b.remarks.includes('অনুমোদিত')) {
             b.remarks = 'সিট বরাদ্দ সম্পন্ন'
           }
-          safeBackgroundHeal(
-            supabase
-              .from('boarders')
-              .update({
-                status: 'ACTIVE',
-                remarks: 'সিট বরাদ্দ সম্পন্ন',
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', b.id)
-          )
 
           return {
             ...b,
@@ -1291,15 +1270,8 @@ export function useBoarders(filters?: BoarderFilters) {
             const hasAllocatedSeat = Boolean(pAllocs && pAllocs.length > 0)
 
             if (matchingBoarder) {
-              // Self-heal: Link user_id if missing on existing boarder
               if (!matchingBoarder.user_id) {
                 matchingBoarder.user_id = p.id
-                safeBackgroundHeal(
-                  supabase
-                    .from('boarders')
-                    .update({ user_id: p.id, updated_at: new Date().toISOString() })
-                    .eq('id', matchingBoarder.id)
-                )
               }
               // If seat is allocated, enforce ACTIVE status and clean remarks
               if (hasAllocatedSeat) {
@@ -1308,12 +1280,6 @@ export function useBoarders(filters?: BoarderFilters) {
                 if (!matchingBoarder.active_allocation) {
                   matchingBoarder.active_allocation = pAllocs
                 }
-                safeBackgroundHeal(
-                  supabase
-                    .from('profiles')
-                    .update({ role: 'BOARDER', remarks: 'সিট বরাদ্দ সম্পন্ন', updated_at: new Date().toISOString() })
-                    .eq('id', p.id)
-                )
               }
               // Enrich boarder photo/email if missing
               if (!matchingBoarder.photo_url && (p.avatar_url || p.photo_url)) {
@@ -1355,12 +1321,6 @@ export function useBoarders(filters?: BoarderFilters) {
                 charges: [],
                 allocation_history: [],
               })
-              safeBackgroundHeal(
-                supabase
-                  .from('profiles')
-                  .update({ role: 'BOARDER', remarks: 'সিট বরাদ্দ সম্পন্ন', updated_at: new Date().toISOString() })
-                  .eq('id', p.id)
-              )
               return // NEVER add as pending!
             }
 

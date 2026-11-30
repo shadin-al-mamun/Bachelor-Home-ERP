@@ -44,14 +44,16 @@ export function useAllocateSeatMutation() {
 
       let effectiveBoarderId = params.boarderId
       let profileRow: any = null
+      let existingBoarder: any = null
 
       // 1. Prepare boarder: look up by boarders.id OR boarders.user_id to ensure real boarder ID is resolved
       try {
-        let { data: existingBoarder } = await supabase
+        const { data: bdr } = await supabase
           .from('boarders')
           .select('id, status, user_id, email, phone_number')
           .or(`id.eq.${effectiveBoarderId},user_id.eq.${effectiveBoarderId}`)
           .maybeSingle()
+        existingBoarder = bdr
 
         if (!existingBoarder) {
           // Check if boarderId matches a profile ID (applicant registered via Auth/profiles)
@@ -213,7 +215,7 @@ export function useAllocateSeatMutation() {
               status,
               boarder_id,
               end_date,
-              boarder:boarders(full_name)
+              boarder:boarders(id, full_name, status)
             )
           `)
           .eq('id', params.seatId)
@@ -224,10 +226,16 @@ export function useAllocateSeatMutation() {
           latestSeat.status === 'OCCUPIED' &&
           Array.isArray(latestSeat.active_allocation) &&
           latestSeat.active_allocation.some(
-            (a: any) =>
-              a.status === 'ACTIVE' &&
-              a.boarder_id !== effectiveBoarderId &&
-              (!a.end_date || a.end_date >= (params.startDate || new Date().toISOString().slice(0, 10)))
+            (a: any) => {
+              if (a.status !== 'ACTIVE') return false
+              if (a.end_date && a.end_date < (params.startDate || new Date().toISOString().slice(0, 10))) return false
+              if (a.boarder && (a.boarder as any).status === 'LEFT') return false
+              const isSamePerson =
+                a.boarder_id === effectiveBoarderId ||
+                (existingBoarder && (a.boarder_id === existingBoarder.id || a.boarder_id === existingBoarder.user_id)) ||
+                (profileRow && a.boarder_id === profileRow.id)
+              return !isSamePerson
+            }
           )
 
         if (hasRealOtherOccupant) {

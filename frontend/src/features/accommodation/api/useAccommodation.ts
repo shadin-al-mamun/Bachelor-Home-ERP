@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import type { Building, Flat, Room, Seat, SeatStatus } from '@/types/database'
-import { syncDepartureNoticeAllocations } from '@/features/boarders/api/useBoarders'
 import { useAuthStore } from '@/app/store/useAuthStore'
 
 // Initial baseline mock data mirrored from 20261015000007_seed_initial_data.sql
@@ -714,9 +713,9 @@ export function useSeats(params?: SeatFilterParams) {
 
   return useQuery({
     queryKey: ['seats', params, isManager, assignedFlats],
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
     queryFn: async () => {
-      // Trigger non-blocking database self-healing for departure notices
-      syncDepartureNoticeAllocations().catch(() => {})
 
       let results: any[] = []
 
@@ -937,9 +936,9 @@ export interface BuildingWithFlats {
 export function useAccommodation() {
   return useQuery({
     queryKey: ['accommodation', 'hierarchy'],
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
     queryFn: async (): Promise<BuildingWithFlats[]> => {
-      // Trigger non-blocking database self-healing for departure notices
-      syncDepartureNoticeAllocations().catch(() => {})
 
       if (!isSupabaseConfigured) {
         return mockBuildings.map((b) => ({
