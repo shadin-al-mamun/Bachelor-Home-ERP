@@ -57,7 +57,17 @@ export const OwnerDashboardPage: React.FC = () => {
 
   const [selectedFinanceMonth, setSelectedFinanceMonth] = useState<string>(currentDhakaMonthStr)
   const { data: dashboard, isLoading, refetch, isRefetching } = useOwnerDashboard(selectedFinanceMonth)
-  const { data: pendingBoarders = [], refetch: refetchPendingBoarders } = useBoarders({ status: 'PENDING' })
+  const { data: rawPendingBoarders = [], refetch: refetchPendingBoarders } = useBoarders({ status: 'PENDING' })
+
+  // Filter out any boarders who already have a seat allocated in any flat/room
+  const pendingBoarders = useMemo(() => {
+    return rawPendingBoarders.filter((b) => {
+      if (b.active_allocation) return false
+      if (b.status !== 'PENDING') return false
+      if (b.remarks?.includes('সিট বরাদ্দ সম্পন্ন')) return false
+      return true
+    })
+  }, [rawPendingBoarders])
 
   // Authoritative Running Ledger Balance (Single Source of Truth matching /finance/accounts)
   const { data: accounts = [], refetch: refetchAccounts } = useFinancialAccounts()

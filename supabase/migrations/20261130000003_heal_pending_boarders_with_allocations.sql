@@ -12,7 +12,32 @@
 
 BEGIN;
 
--- 1. Link boarders.user_id to profiles.id where user_id is currently NULL
+-- 1. Helper function to translate Bengali digits to English and normalize
+CREATE OR REPLACE FUNCTION public.fn_normalize_phone(p_phone TEXT)
+RETURNS TEXT LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+    v_res TEXT := p_phone;
+BEGIN
+    IF v_res IS NULL THEN RETURN NULL; END IF;
+    v_res := replace(v_res, '০', '0');
+    v_res := replace(v_res, '১', '1');
+    v_res := replace(v_res, '২', '2');
+    v_res := replace(v_res, '৩', '3');
+    v_res := replace(v_res, '৪', '4');
+    v_res := replace(v_res, '৫', '5');
+    v_res := replace(v_res, '৬', '6');
+    v_res := replace(v_res, '৭', '7');
+    v_res := replace(v_res, '৮', '8');
+    v_res := replace(v_res, '৯', '9');
+    v_res := regexp_replace(v_res, '\D', '', 'g');
+    IF length(v_res) >= 10 THEN
+        RETURN right(v_res, 10);
+    END IF;
+    RETURN v_res;
+END;
+$$;
+
+-- 2. Link boarders.user_id to profiles.id where user_id is currently NULL
 -- but phone number or email matches.
 UPDATE public.boarders b
 SET user_id = p.id,
@@ -21,11 +46,11 @@ FROM public.profiles p
 WHERE b.user_id IS NULL
   AND (
     (p.phone_number IS NOT NULL AND b.phone_number IS NOT NULL 
-     AND regexp_replace(p.phone_number, '\D', '', 'g') = regexp_replace(b.phone_number, '\D', '', 'g'))
+     AND public.fn_normalize_phone(p.phone_number) = public.fn_normalize_phone(b.phone_number))
     OR (p.email IS NOT NULL AND b.email IS NOT NULL AND lower(trim(p.email)) = lower(trim(b.email)))
   );
 
--- 2. If any allocation was saved with a profile ID instead of a boarder ID,
+-- 3. If any allocation was saved with a profile ID instead of a boarder ID,
 -- re-link it to the actual boarders.id.
 UPDATE public.allocations a
 SET boarder_id = b.id,
@@ -34,7 +59,7 @@ FROM public.boarders b
 WHERE a.boarder_id = b.user_id
   AND NOT EXISTS (SELECT 1 FROM public.boarders b2 WHERE b2.id = a.boarder_id);
 
--- 3. For any boarder that has an active or upcoming allocation in public.allocations,
+-- 4. For any boarder that has an active or upcoming allocation in public.allocations,
 -- ensure their status is 'ACTIVE' and remarks no longer say awaiting seat allocation.
 UPDATE public.boarders b
 SET status = 'ACTIVE',
@@ -48,18 +73,31 @@ WHERE b.id IN (
     FROM public.allocations a
     WHERE a.status = 'ACTIVE' 
       AND (a.end_date IS NULL OR a.end_date >= CURRENT_DATE)
+) OR b.user_id IN (
+    SELECT DISTINCT a.boarder_id
+    FROM public.allocations a
+    WHERE a.status = 'ACTIVE' 
+      AND (a.end_date IS NULL OR a.end_date >= CURRENT_DATE)
 );
 
--- 4. If a boarder now has an active allocation, update the corresponding profile
+-- 5. If a boarder now has an active allocation, update the corresponding profile
 UPDATE public.profiles p
 SET role = 'BOARDER',
     remarks = 'সিট বরাদ্দ সম্পন্ন',
     updated_at = timezone('Asia/Dhaka', now())
 FROM public.boarders b
-JOIN public.allocations a ON a.boarder_id = b.id AND a.status = 'ACTIVE'
+JOIN public.allocations a ON (a.boarder_id = b.id OR a.boarder_id = b.user_id) AND a.status = 'ACTIVE'
 WHERE b.user_id = p.id
-  AND p.role IN ('APPLICANT', 'BOARDER')
-  AND (p.remarks LIKE '%সিট বরাদ্দের অপেক্ষায়%' OR p.remarks LIKE '%অনুমোদন%' OR p.remarks LIKE '%নতুন আবেদন%');
+  AND p.role IN ('APPLICANT', 'BOARDER');
+
+-- 6. Also update any profile whose ID was directly used in allocations
+UPDATE public.profiles p
+SET role = 'BOARDER',
+    remarks = 'সিট বরাদ্দ সম্পন্ন',
+    updated_at = timezone('Asia/Dhaka', now())
+WHERE p.id IN (
+    SELECT DISTINCT a.boarder_id FROM public.allocations a WHERE a.status = 'ACTIVE'
+);
 
 -- 5. UPGRADE get_admin_boarders_list() RPC
 CREATE OR REPLACE FUNCTION public.get_admin_boarders_list()
