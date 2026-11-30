@@ -236,58 +236,12 @@ export const LoginPage: React.FC = () => {
         let resolvedEmail: string | null = null
         const last10 = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone
 
-        // Strategy 1: Check ultra-secure RPC function (bypasses RLS safely via SECURITY DEFINER)
-        try {
-          const { data: rpcRows, error: rpcErr } = await supabase.rpc('find_user_email_by_phone', {
-            p_phone: normalizedPhone,
-          })
-          if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length > 0 && rpcRows[0]?.email) {
-            resolvedEmail = rpcRows[0].email
-          }
-        } catch {
-          // RPC may not yet be applied, continue to direct lookup
-        }
-
-        // Strategy 2: Query public.profiles with phone variations
-        if (!resolvedEmail) {
-          try {
-            const { data: profiles, error: pErr } = await supabase
-              .from('profiles')
-              .select('email, role, id')
-              .or(`phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%`)
-              .limit(1)
-
-            if (!pErr && profiles && profiles.length > 0 && profiles[0]?.email) {
-              resolvedEmail = profiles[0].email
-            }
-          } catch {
-            // ignore and proceed to next strategy
-          }
-        }
-
-        // Strategy 3: Check public.boarders table
-        if (!resolvedEmail) {
-          try {
-            const { data: boarders, error: bErr } = await supabase
-              .from('boarders')
-              .select('email, user_id')
-              .or(`phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%`)
-              .limit(1)
-
-            if (!bErr && boarders && boarders.length > 0 && boarders[0]?.email) {
-              resolvedEmail = boarders[0].email
-            }
-          } catch {
-            // ignore and proceed
-          }
-        }
-
-        // Strategy 4: Known core accounts mapping (Instant Zero-Lag resolution for Owner & Admins)
-        if (!resolvedEmail && KNOWN_PHONE_ACCOUNT_MAP[normalizedPhone]) {
+        // Strategy 1: Known core accounts mapping (Instant Zero-Lag resolution for Owner & Admins)
+        if (KNOWN_PHONE_ACCOUNT_MAP[normalizedPhone]) {
           resolvedEmail = KNOWN_PHONE_ACCOUNT_MAP[normalizedPhone].email
         }
 
-        // Strategy 5: Stored local boarders cache
+        // Strategy 2: Stored local boarders cache
         if (!resolvedEmail) {
           const storedBoarders = getStoredBoarders()
           const matched = storedBoarders.find((b) => {
@@ -299,40 +253,116 @@ export const LoginPage: React.FC = () => {
           }
         }
 
+        // Strategy 3: Check ultra-secure RPC function (bypasses RLS safely via SECURITY DEFINER)
+        if (!resolvedEmail) {
+          try {
+            const rpcPromise = supabase.rpc('find_user_email_by_phone', {
+              p_phone: normalizedPhone,
+            })
+            const timeoutPromise = new Promise<any>((_, reject) =>
+              setTimeout(() => reject(new Error('RPC timeout')), 2000)
+            )
+            const { data: rpcRows, error: rpcErr } = await Promise.race([rpcPromise, timeoutPromise])
+            if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length > 0 && rpcRows[0]?.email) {
+              resolvedEmail = rpcRows[0].email
+            }
+          } catch {
+            // RPC may not yet be applied or timed out
+          }
+        }
+
+        // Strategy 4: Query public.profiles with phone variations
+        if (!resolvedEmail) {
+          try {
+            const pPromise = supabase
+              .from('profiles')
+              .select('email, role, id')
+              .or(`phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%`)
+              .limit(1)
+            const timeoutPromise = new Promise<any>((_, reject) =>
+              setTimeout(() => reject(new Error('Profiles timeout')), 2000)
+            )
+            const { data: profiles, error: pErr } = await Promise.race([pPromise, timeoutPromise])
+
+            if (!pErr && profiles && profiles.length > 0 && profiles[0]?.email) {
+              resolvedEmail = profiles[0].email
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        // Strategy 5: Check public.boarders table
+        if (!resolvedEmail) {
+          try {
+            const bPromise = supabase
+              .from('boarders')
+              .select('email, user_id')
+              .or(`phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%`)
+              .limit(1)
+            const timeoutPromise = new Promise<any>((_, reject) =>
+              setTimeout(() => reject(new Error('Boarders timeout')), 2000)
+            )
+            const { data: boarders, error: bErr } = await Promise.race([bPromise, timeoutPromise])
+
+            if (!bErr && boarders && boarders.length > 0 && boarders[0]?.email) {
+              resolvedEmail = boarders[0].email
+            }
+          } catch {
+            // ignore
+          }
+        }
+
         if (resolvedEmail) {
           loginEmail = resolvedEmail
         } else {
           // Strategy 6: Try direct Supabase phone sign in if Phone Auth provider is configured
-          const { data: phoneAuthData, error: phoneError } = await supabase.auth.signInWithPassword({
-            phone: normalizedPhone.startsWith('+') ? normalizedPhone : `+88${normalizedPhone}`,
-            password,
-          })
+          try {
+            const phoneAuthPromise = supabase.auth.signInWithPassword({
+              phone: normalizedPhone.startsWith('+') ? normalizedPhone : `+88${normalizedPhone}`,
+              password,
+            })
+            const timeoutPromise = new Promise<any>((_, reject) =>
+              setTimeout(() => reject(new Error('Phone auth timeout')), 3000)
+            )
+            const { data: phoneAuthData, error: phoneError } = await Promise.race([phoneAuthPromise, timeoutPromise])
 
-          if (!phoneError && phoneAuthData.user) {
-            const { data: userProfile } = await supabase
-              .from('profiles')
-              .select('role')
-              .eq('id', phoneAuthData.user.id)
-              .maybeSingle()
-            handleRoleRedirect((userProfile?.role as UserRole) || 'BOARDER')
-            return
+            if (!phoneError && phoneAuthData?.user) {
+              const { data: userProfile } = await supabase
+                .from('profiles')
+                .select('role')
+                .eq('id', phoneAuthData.user.id)
+                .maybeSingle()
+              handleRoleRedirect((userProfile?.role as UserRole) || 'BOARDER')
+              return
+            }
+          } catch {
+            // ignore
           }
 
           // Strategy 7: Try default generated ERP email (phone@bachelorhome.erp)
-          const fallbackErpEmail = `${normalizedPhone}@bachelorhome.erp`
-          const { data: erpAuthData, error: erpAuthErr } = await supabase.auth.signInWithPassword({
-            email: fallbackErpEmail,
-            password,
-          })
+          try {
+            const fallbackErpEmail = `${normalizedPhone}@bachelorhome.erp`
+            const erpAuthPromise = supabase.auth.signInWithPassword({
+              email: fallbackErpEmail,
+              password,
+            })
+            const timeoutPromise = new Promise<any>((_, reject) =>
+              setTimeout(() => reject(new Error('ERP auth timeout')), 3000)
+            )
+            const { data: erpAuthData, error: erpAuthErr } = await Promise.race([erpAuthPromise, timeoutPromise])
 
-          if (!erpAuthErr && erpAuthData.user) {
-            const { data: userProfile } = await supabase
-              .from('profiles')
-              .select('role')
-              .eq('id', erpAuthData.user.id)
-              .maybeSingle()
-            handleRoleRedirect((userProfile?.role as UserRole) || 'BOARDER')
-            return
+            if (!erpAuthErr && erpAuthData?.user) {
+              const { data: userProfile } = await supabase
+                .from('profiles')
+                .select('role')
+                .eq('id', erpAuthData.user.id)
+                .maybeSingle()
+              handleRoleRedirect((userProfile?.role as UserRole) || 'BOARDER')
+              return
+            }
+          } catch {
+            // ignore
           }
 
           setErrorMessage('এই মোবাইল নম্বরের সাথে নিবন্ধিত কোনো অ্যাকাউন্ট পাওয়া যায়নি।')
@@ -341,10 +371,15 @@ export const LoginPage: React.FC = () => {
         }
       }
 
-      let signInRes = await supabase.auth.signInWithPassword({
+      const signInPromise = supabase.auth.signInWithPassword({
         email: loginEmail,
         password,
       })
+      const timeoutPromise = new Promise<any>((_, reject) =>
+        setTimeout(() => reject(new Error('লগইন সার্ভার সাড়া দিতে দেরি করছে, অনুগ্রহ করে পুনরায় চেষ্টা করুন।')), 8000)
+      )
+
+      let signInRes = await Promise.race([signInPromise, timeoutPromise])
 
       // If owner phone was used and first email failed, retry with alternate owner email
       if (
@@ -352,13 +387,17 @@ export const LoginPage: React.FC = () => {
         (normalizedPhone === '01712394767' || loginEmail === 'shadin0158@gmail.com' || loginEmail === 'almamun0158@gmail.com')
       ) {
         const altEmail = loginEmail === 'shadin0158@gmail.com' ? 'almamun0158@gmail.com' : 'shadin0158@gmail.com'
-        const retryRes = await supabase.auth.signInWithPassword({
-          email: altEmail,
-          password,
-        })
-        if (!retryRes.error && retryRes.data.user) {
-          signInRes = retryRes
-          loginEmail = altEmail
+        try {
+          const retryRes = await supabase.auth.signInWithPassword({
+            email: altEmail,
+            password,
+          })
+          if (!retryRes.error && retryRes.data.user) {
+            signInRes = retryRes
+            loginEmail = altEmail
+          }
+        } catch {
+          // ignore
         }
       }
 
@@ -404,26 +443,43 @@ export const LoginPage: React.FC = () => {
           loginEmail === 'shadin0158@gmail.com' ||
           loginEmail === 'almamun0158@gmail.com'
 
-        // Self-healing: if logged in via phone or user is owner, sync profile in database immediately
-        if (isOwner || (normalizedPhone && normalizedPhone.length === 11)) {
-          try {
-            await supabase
-              .from('profiles')
-              .upsert(
-                {
-                  id: data.user.id,
-                  email: data.user.email || loginEmail,
-                  phone_number: normalizedPhone || '01712394767',
-                  role: isOwner ? 'SUPER_ADMIN' : undefined,
-                  full_name: isOwner ? 'মোঃ আব্দুল্লাহ আল মামুন' : undefined,
-                  is_active: true,
-                  updated_at: new Date().toISOString(),
-                },
-                { onConflict: 'id' }
-              )
-          } catch (syncErr) {
-            console.warn('Profile sync notice:', syncErr)
-          }
+        // Super Admin fast-path: redirect immediately in 0 milliseconds!
+        if (isOwner) {
+          supabase
+            .from('profiles')
+            .upsert(
+              {
+                id: data.user.id,
+                email: data.user.email || loginEmail,
+                phone_number: normalizedPhone || '01712394767',
+                role: 'SUPER_ADMIN',
+                full_name: 'মোঃ আব্দুল্লাহ আল মামুন',
+                is_active: true,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'id' }
+            )
+            .then(() => {}, () => {})
+
+          handleRoleRedirect('SUPER_ADMIN')
+          return
+        }
+
+        // Self-healing for staff/managers
+        if (normalizedPhone && normalizedPhone.length === 11) {
+          supabase
+            .from('profiles')
+            .upsert(
+              {
+                id: data.user.id,
+                email: data.user.email || loginEmail,
+                phone_number: normalizedPhone,
+                is_active: true,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'id' }
+            )
+            .then(() => {}, () => {})
         }
 
         const { data: profile } = await supabase

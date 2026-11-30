@@ -228,19 +228,19 @@ export function resolveBoarderActiveAllocation(rawAlloc: any, todayStr?: string)
 
   const normalizedSeat = rawSeat
     ? {
-        ...rawSeat,
-        room: rawRoom
-          ? {
-              ...rawRoom,
-              flat: rawFlat
-                ? {
-                    ...rawFlat,
-                    building: rawBuilding || null,
-                  }
-                : null,
+      ...rawSeat,
+      room: rawRoom
+        ? {
+          ...rawRoom,
+          flat: rawFlat
+            ? {
+              ...rawFlat,
+              building: rawBuilding || null,
             }
-          : null,
-      }
+            : null,
+        }
+        : null,
+    }
     : null
 
   const isNoticePending = Boolean(
@@ -892,7 +892,7 @@ export async function createBoarderApplication(input: CreateBoarderInput): Promi
         }
         if (input.photo_url && (rpcData.user_id || validUserId)) {
           const uid = rpcData.user_id || validUserId
-          supabase.from('profiles').update({ avatar_url: input.photo_url }).eq('id', uid).then(() => {}, () => {})
+          supabase.from('profiles').update({ avatar_url: input.photo_url }).eq('id', uid).then(() => { }, () => { })
         }
         const merged = { ...newBoarder, ...rpcData, ...extraUpdates }
         saveStoredBoarders([merged, ...getStoredBoarders().filter(b => b.id !== merged.id)])
@@ -972,7 +972,7 @@ export async function createBoarderApplication(input: CreateBoarderInput): Promi
       } else if (data) {
         if (input.photo_url && (data.user_id || validUserId)) {
           const uid = data.user_id || validUserId
-          supabase.from('profiles').update({ avatar_url: input.photo_url }).eq('id', uid).then(() => {}, () => {})
+          supabase.from('profiles').update({ avatar_url: input.photo_url }).eq('id', uid).then(() => { }, () => { })
         }
         const merged = { ...newBoarder, ...data }
         saveStoredBoarders([merged, ...getStoredBoarders().filter(b => b.id !== merged.id)])
