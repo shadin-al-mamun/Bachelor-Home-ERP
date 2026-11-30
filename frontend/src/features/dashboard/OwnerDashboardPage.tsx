@@ -61,16 +61,44 @@ export const OwnerDashboardPage: React.FC = () => {
   const [selectedFinanceMonth, setSelectedFinanceMonth] = useState<string>(currentDhakaMonthStr)
   const { data: dashboard, isLoading, refetch, isRefetching } = useOwnerDashboard(selectedFinanceMonth)
   const { data: rawPendingBoarders = [], refetch: refetchPendingBoarders } = useBoarders({ status: 'PENDING' })
+  const [locallyProcessedApplicantIds, setLocallyProcessedApplicantIds] = useState<Set<string>>(new Set())
 
-  // Filter out any boarders who already have a seat allocated in any flat/room
+  // Filter for ONLY truly unapproved new applications needing review & approval
+  // Exclude:
+  // 1. Any boarder who already has a seat allocated in any flat/room
+  // 2. Any boarder who has already been approved (পূর্বে বা সম্প্রতি অনুমোদিত)
+  // 3. Any boarder who has been approved or rejected locally in this session
+  // 4. Any boarder whose status is not PENDING
   const pendingBoarders = useMemo(() => {
     return rawPendingBoarders.filter((b) => {
+      // 1. Exclude if processed locally in this session
+      if (
+        locallyProcessedApplicantIds.has(b.id) ||
+        (b.user_id && locallyProcessedApplicantIds.has(b.user_id))
+      ) {
+        return false
+      }
+
+      // 2. Exclude if already has active seat allocation
       if (b.active_allocation) return false
+
+      // 3. Must be in PENDING status
       if (b.status !== 'PENDING') return false
-      if (b.remarks?.includes('সিট বরাদ্দ সম্পন্ন')) return false
+
+      // 4. Exclude if already approved (পূর্বে অনুমোদন করা হয়েছে)
+      const remarksText = (b.remarks || '').toLowerCase()
+      const isApproved =
+        b.remarks?.includes('অনুমোদিত') ||
+        b.remarks?.includes('অনুমোদন') ||
+        remarksText.includes('approved') ||
+        (b as any).role === 'BOARDER' ||
+        b.remarks?.includes('সিট বরাদ্দ সম্পন্ন')
+
+      if (isApproved) return false
+
       return true
     })
-  }, [rawPendingBoarders])
+  }, [rawPendingBoarders, locallyProcessedApplicantIds])
 
   // Authoritative Running Ledger Balance (Single Source of Truth matching /finance/accounts)
   const { data: accounts = [], refetch: refetchAccounts } = useFinancialAccounts()
@@ -1233,6 +1261,9 @@ export const OwnerDashboardPage: React.FC = () => {
           setReviewApplicant(null)
           refetchPendingBoarders()
           refetch()
+        }}
+        onApproved={(approvedId) => {
+          setLocallyProcessedApplicantIds((prev) => new Set(prev).add(approvedId))
         }}
         applicant={reviewApplicant}
       />

@@ -32,6 +32,7 @@ interface ApplicantReviewModalProps {
   onClose: () => void
   applicant: BoarderWithRelations | null
   onAllocateSeat?: (boarderId: string) => void
+  onApproved?: (boarderId: string) => void
 }
 
 export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
@@ -39,6 +40,7 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
   onClose,
   applicant,
   onAllocateSeat,
+  onApproved,
 }) => {
   const [photoUrl, setPhotoUrl] = useState<string | null>(applicant?.photo_url || null)
   const [docUrl, setDocUrl] = useState<string | null>(null)
@@ -89,6 +91,10 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         remarks: 'আবেদনটি যাচাই করে অনুমোদন করা হলো।',
       })
       setIsJustApproved(true)
+      onApproved?.(applicant.id)
+      if (applicant.user_id) {
+        onApproved?.(applicant.user_id)
+      }
       setFeedbackMsg({
         type: 'success',
         text: 'আবেদন সফলভাবে অনুমোদিত হয়েছে! বর্ডার এখন সিট বরাদ্দের জন্য প্রস্তুত।',
@@ -96,7 +102,7 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
       if (!onAllocateSeat) {
         setTimeout(() => {
           onClose()
-        }, 1500)
+        }, 1200)
       }
     } catch (err: any) {
       setFeedbackMsg({
@@ -118,13 +124,17 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
         boarderId: applicant.id,
         reason: rejectionReason,
       })
+      onApproved?.(applicant.id)
+      if (applicant.user_id) {
+        onApproved?.(applicant.user_id)
+      }
       setFeedbackMsg({
         type: 'success',
         text: 'আবেদনটি বাতিল করা হয়েছে।',
       })
       setTimeout(() => {
         onClose()
-      }, 1500)
+      }, 1200)
     } catch (err: any) {
       setFeedbackMsg({
         type: 'error',

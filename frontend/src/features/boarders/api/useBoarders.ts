@@ -1068,7 +1068,7 @@ export function useBoarders(filters?: BoarderFilters) {
             .order('created_at', { ascending: false }),
           supabase
             .from('allocations')
-            .select('id, boarder_id, seat_id, status')
+            .select('id, boarder_id, seat_id, status, boarder:boarders(id, user_id, phone_number, email)')
             .eq('status', 'ACTIVE'),
         ])
 
@@ -1076,14 +1076,31 @@ export function useBoarders(filters?: BoarderFilters) {
         const applicantProfiles = applicantProfilesRes.data || []
         const activeAllocs = activeAllocsRes.data || []
         const allocatedBoarderIds = new Set<string>()
+        const allocatedPhones = new Set<string>()
+        const allocatedEmails = new Set<string>()
 
         activeAllocs.forEach((a: any) => {
           if (a.boarder_id) allocatedBoarderIds.add(a.boarder_id)
+          const bObj = a.boarder
+          if (bObj) {
+            if (bObj.id) allocatedBoarderIds.add(bObj.id)
+            if (bObj.user_id) allocatedBoarderIds.add(bObj.user_id)
+            const ph = cleanPhone(bObj.phone_number)
+            if (ph) allocatedPhones.add(ph)
+            if (bObj.email) allocatedEmails.add(bObj.email.toLowerCase().trim())
+          }
         })
 
         // Filter out any boarders who already have an active seat allocation
         const pendingList: BoarderWithRelations[] = directPending
-          .filter((b: any) => !allocatedBoarderIds.has(b.id) && (!b.user_id || !allocatedBoarderIds.has(b.user_id)))
+          .filter((b: any) => {
+            if (allocatedBoarderIds.has(b.id) || (b.user_id && allocatedBoarderIds.has(b.user_id))) return false
+            const bPhone = cleanPhone(b.phone_number)
+            if (bPhone && allocatedPhones.has(bPhone)) return false
+            const bEmail = b.email ? b.email.toLowerCase().trim() : ''
+            if (bEmail && allocatedEmails.has(bEmail)) return false
+            return true
+          })
           .map((b: any) => ({
             ...b,
             active_allocation: null,
@@ -1106,7 +1123,9 @@ export function useBoarders(filters?: BoarderFilters) {
             (p.id && knownUserIds.has(p.id)) ||
             (pPhone && knownPhones.has(pPhone)) ||
             (pEmail && knownEmails.has(pEmail)) ||
-            allocatedBoarderIds.has(p.id)
+            allocatedBoarderIds.has(p.id) ||
+            (pPhone && allocatedPhones.has(pPhone)) ||
+            (pEmail && allocatedEmails.has(pEmail))
           ) {
             return
           }
