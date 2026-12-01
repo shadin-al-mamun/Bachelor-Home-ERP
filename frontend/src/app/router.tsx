@@ -70,17 +70,21 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles, me
     )
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || !profile) {
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
+  if (profile.is_active === false) {
+    return <Navigate to="/unauthorized" replace />
+  }
+
   // APPLICANT isolation: Applicants are strictly confined to their application view
-  if (profile?.role === 'APPLICANT' && !location.pathname.startsWith('/portal/my-application')) {
+  if (profile.role === 'APPLICANT' && !location.pathname.startsWith('/portal/my-application')) {
     return <Navigate to="/portal/my-application" replace />
   }
 
   // Role validation
-  if (allowedRoles && profile && !allowedRoles.includes(profile.role)) {
+  if (allowedRoles && !allowedRoles.includes(profile.role)) {
     if (profile.role === 'BOARDER') {
       return <Navigate to="/portal/dashboard" replace />
     }

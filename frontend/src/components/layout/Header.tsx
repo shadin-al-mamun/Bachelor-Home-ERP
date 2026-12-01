@@ -28,7 +28,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { t } = useTranslation()
-  const { profile, signOut } = useAuthStore()
+  const { profile, user, signOut } = useAuthStore()
   const { logoUrl, orgName, initializeBranding } = useBrandingStore()
   const [dhakaTime, setDhakaTime] = useState(formatDhakaDate(new Date(), 'hh:mm:ss A'))
   const [isOnline, setIsOnline] = useState(navigator.onLine)
@@ -84,7 +84,15 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
         )}
 
         <Link
-          to={(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN' || !profile?.role) ? '/settings/hostel' : '/dashboard'}
+          to={
+            (profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN')
+              ? '/settings/hostel'
+              : profile?.role === 'BOARDER'
+                ? '/portal/dashboard'
+                : profile?.role === 'APPLICANT'
+                  ? '/portal/my-application'
+                  : '/dashboard'
+          }
           className="flex items-center gap-2.5 group cursor-pointer select-none"
           title="হোস্টেল সেটিংস"
         >
@@ -163,10 +171,10 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
             </div>
             <div className="hidden sm:block text-left pr-1">
               <span className="text-xs font-medium text-white block max-w-[120px] truncate">
-                {profile?.full_name || 'ডেমো ইউজার'}
+                {profile?.full_name || user?.user_metadata?.full_name || 'ব্যবহারকারী'}
               </span>
               <span className="text-[10px] text-primary-400 block -mt-0.5">
-                {profile?.role || 'SUPER_ADMIN'}
+                {profile?.role || 'APPLICANT'}
               </span>
             </div>
           </button>
@@ -186,14 +194,14 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-white truncate">
-                    {profile?.full_name || 'হোস্টেল এডমিন'}
+                    {profile?.full_name || user?.user_metadata?.full_name || 'ব্যবহারকারী'}
                   </p>
                   <p className="text-xs text-slate-400 truncate">
-                    {profile?.email || 'admin@bachelorhome.erp'}
+                    {profile?.email || user?.email || ''}
                   </p>
                   <div className="mt-1">
                     <Badge status="ACTIVE" showDot={true}>
-                      {profile?.role || 'SUPER_ADMIN'}
+                      {profile?.role || 'APPLICANT'}
                     </Badge>
                   </div>
                 </div>
@@ -218,7 +226,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
               </button>
 
               {/* Branding Link for Admins */}
-              {(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN' || !profile?.role) && (
+              {(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN') && (
                 <Link
                   to="/settings/hostel"
                   onClick={() => setIsUserMenuOpen(false)}

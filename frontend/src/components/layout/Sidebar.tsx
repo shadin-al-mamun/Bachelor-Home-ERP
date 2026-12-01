@@ -29,6 +29,7 @@ import { useBrandingStore } from '@/app/store/useBrandingStore'
 import { useAccessControlStore } from '@/app/store/useAccessControlStore'
 import { useBoarders } from '@/features/boarders/api/useBoarders'
 import { cn } from '@/utils/cn'
+import type { UserRole } from '@/types/database'
 
 interface SidebarProps {
   isCollapsed: boolean
@@ -72,7 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { hasMenuAccess } = useAccessControlStore()
   const location = useLocation()
   const currentPath = location.pathname
-  const userRole = profile?.role || 'SUPER_ADMIN'
+  const userRole: UserRole = profile?.role || 'APPLICANT'
 
   // Helper to check if a specific child URL is currently active
   const isChildActive = (href: string) => {

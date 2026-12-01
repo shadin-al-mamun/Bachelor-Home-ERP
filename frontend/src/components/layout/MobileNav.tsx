@@ -16,8 +16,8 @@ interface MobileNavProps {
 
 export const MobileNav: React.FC<MobileNavProps> = ({ onOpenMobileMenu }) => {
   const { profile } = useAuthStore()
-  const role = profile?.role || 'SUPER_ADMIN'
-  const isBoarder = role === 'BOARDER'
+  const role = profile?.role || 'APPLICANT'
+  const isBoarder = role === 'BOARDER' || role === 'APPLICANT'
 
   const links = [
     {

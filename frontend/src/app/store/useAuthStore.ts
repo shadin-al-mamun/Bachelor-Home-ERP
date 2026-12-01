@@ -153,6 +153,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         let resolvedProfile: Profile | null = (profileData as Profile) || null
 
+        // Self-heal missing profile row for any authenticated non-owner user (e.g. boarders)
+        if (!resolvedProfile && !isOwner && isSupabaseConfigured) {
+          try {
+            const { data: ensuredData } = await supabase.rpc('ensure_my_profile')
+            if (ensuredData && typeof ensuredData === 'object' && (ensuredData as any).id) {
+              resolvedProfile = ensuredData as Profile
+            }
+          } catch {
+            // ignore
+          }
+        }
+
         if (isOwner) {
           if (!resolvedProfile) {
             resolvedProfile = {
@@ -272,12 +284,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         })
       }
 
-      // Hard timeout guard: 2500ms max for database queries
+      // Hard timeout guard: 5000ms max for database queries
       const timeoutPromise = new Promise<void>((resolve) => {
         setTimeout(() => {
-          console.warn('Profile fetch timeout guard triggered (2500ms)')
+          console.warn('Profile fetch timeout guard triggered (5000ms)')
           resolve()
-        }, 2500)
+        }, 5000)
       })
 
       await Promise.race([doFetch(), timeoutPromise])

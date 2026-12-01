@@ -264,6 +264,7 @@ export const LoginPage: React.FC = () => {
 
       // --- When Supabase is configured ---
       let loginEmail = rawInput
+      let earlySignInRes: any = null
 
       if (looksLikePhone) {
         let resolvedEmail: string | null = null
@@ -361,57 +362,52 @@ export const LoginPage: React.FC = () => {
             const { data: phoneAuthData, error: phoneError } = await Promise.race([phoneAuthPromise, timeoutPromise])
 
             if (!phoneError && phoneAuthData?.user) {
-              const { data: userProfile } = await supabase
-                .from('profiles')
-                .select('role')
-                .eq('id', phoneAuthData.user.id)
-                .maybeSingle()
-              handleRoleRedirect((userProfile?.role as UserRole) || 'BOARDER')
-              return
+              earlySignInRes = { data: phoneAuthData, error: null }
             }
           } catch {
             // ignore
           }
 
           // Strategy 7: Try default generated ERP email (phone@bachelorhome.erp)
-          try {
-            const fallbackErpEmail = `${normalizedPhone}@bachelorhome.erp`
-            const erpAuthPromise = supabase.auth.signInWithPassword({
-              email: fallbackErpEmail,
-              password,
-            })
-            const timeoutPromise = new Promise<any>((_, reject) =>
-              setTimeout(() => reject(new Error('ERP auth timeout')), 3000)
-            )
-            const { data: erpAuthData, error: erpAuthErr } = await Promise.race([erpAuthPromise, timeoutPromise])
+          if (!earlySignInRes) {
+            try {
+              const fallbackErpEmail = `${normalizedPhone}@bachelorhome.erp`
+              const erpAuthPromise = supabase.auth.signInWithPassword({
+                email: fallbackErpEmail,
+                password,
+              })
+              const timeoutPromise = new Promise<any>((_, reject) =>
+                setTimeout(() => reject(new Error('ERP auth timeout')), 3000)
+              )
+              const { data: erpAuthData, error: erpAuthErr } = await Promise.race([erpAuthPromise, timeoutPromise])
 
-            if (!erpAuthErr && erpAuthData?.user) {
-              const { data: userProfile } = await supabase
-                .from('profiles')
-                .select('role')
-                .eq('id', erpAuthData.user.id)
-                .maybeSingle()
-              handleRoleRedirect((userProfile?.role as UserRole) || 'BOARDER')
-              return
+              if (!erpAuthErr && erpAuthData?.user) {
+                earlySignInRes = { data: erpAuthData, error: null }
+                loginEmail = fallbackErpEmail
+              }
+            } catch {
+              // ignore
             }
-          } catch {
-            // ignore
           }
 
-          setErrorMessage('এই মোবাইল নম্বরের সাথে নিবন্ধিত কোনো অ্যাকাউন্ট পাওয়া যায়নি।')
-          setIsLoading(false)
-          return
+          if (!earlySignInRes) {
+            setErrorMessage('এই মোবাইল নম্বরের সাথে নিবন্ধিত কোনো অ্যাকাউন্ট পাওয়া যায়নি।')
+            setIsLoading(false)
+            return
+          }
         }
       }
 
-      let signInRes: any = null
+      let signInRes: any = earlySignInRes
 
       const isOwnerAccount =
         normalizedPhone === '01712394767' ||
         loginEmail === 'shadin0158@gmail.com' ||
         loginEmail === 'almamun0158@gmail.com'
 
-      if (isOwnerAccount) {
+      if (signInRes) {
+        // Already authenticated via fallback strategy; continue to role & active-seat verification below
+      } else if (isOwnerAccount) {
         // Try primary owner email first
         const primaryRes = await attemptSignInWithPassword({
           email: 'shadin0158@gmail.com',
@@ -619,12 +615,22 @@ export const LoginPage: React.FC = () => {
 
         if (hasActiveSeat) {
           // Boarder HAS an active seat allocated!
-          // Ensure role is BOARDER and proceed to dashboard
+          // Ensure profile row exists & role is BOARDER, then proceed to portal dashboard
           try {
             await supabase
               .from('profiles')
-              .update({ role: 'BOARDER', updated_at: new Date().toISOString() })
-              .eq('id', data.user.id)
+              .upsert(
+                {
+                  id: data.user.id,
+                  email: data.user.email || loginEmail || `${normalizedPhone}@bachelorhome.erp`,
+                  full_name: (data.user.user_metadata as any)?.full_name || 'বোর্ডার',
+                  phone_number: normalizedPhone || (data.user.user_metadata as any)?.phone_number || '',
+                  role: 'BOARDER',
+                  is_active: true,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'id' }
+              )
           } catch {
             // ignore
           }
