@@ -1002,7 +1002,8 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         }
       }
     },
-    refetchInterval: 60000, // 60s polite background sync to conserve database connections
-    refetchOnWindowFocus: true,
+    staleTime: 1000 * 60 * 3,
+    refetchInterval: 1000 * 60 * 5, // 5m background sync to conserve Supabase egress quota
+    refetchOnWindowFocus: false,
   })
 }

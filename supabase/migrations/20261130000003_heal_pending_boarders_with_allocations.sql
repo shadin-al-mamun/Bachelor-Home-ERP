@@ -83,7 +83,6 @@ WHERE b.id IN (
 -- 5. If a boarder now has an active allocation, update the corresponding profile
 UPDATE public.profiles p
 SET role = 'BOARDER',
-    remarks = 'সিট বরাদ্দ সম্পন্ন',
     updated_at = timezone('Asia/Dhaka', now())
 FROM public.boarders b
 JOIN public.allocations a ON (a.boarder_id = b.id OR a.boarder_id = b.user_id) AND a.status = 'ACTIVE'
@@ -93,7 +92,6 @@ WHERE b.user_id = p.id
 -- 6. Also update any profile whose ID was directly used in allocations
 UPDATE public.profiles p
 SET role = 'BOARDER',
-    remarks = 'সিট বরাদ্দ সম্পন্ন',
     updated_at = timezone('Asia/Dhaka', now())
 WHERE p.id IN (
     SELECT DISTINCT a.boarder_id FROM public.allocations a WHERE a.status = 'ACTIVE'

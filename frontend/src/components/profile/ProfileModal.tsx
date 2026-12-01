@@ -110,33 +110,33 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setSuccessMessage(null)
 
     try {
-      let finalUrl = previewUrl || ''
+      let finalUrl = !isSupabaseConfigured ? (previewUrl || '') : ''
 
       // If a new file was chosen, upload to Supabase avatars bucket
       if (selectedFile && isSupabaseConfigured) {
-        try {
-          const ext = selectedFile.name.split('.').pop() || 'jpg'
-          const filePath = `${activeUser.id}/${Date.now()}.${ext}`
+        const ext = selectedFile.name.split('.').pop() || 'jpg'
+        const filePath = `${activeUser.id}/${Date.now()}.${ext}`
 
-          const { data: uploadData, error: uploadError } = await supabase.storage
-            .from('avatars')
-            .upload(filePath, selectedFile, {
-              upsert: true,
-              cacheControl: '3600',
-            })
+        const { data: uploadData, error: uploadError } = await supabase.storage
+          .from('avatars')
+          .upload(filePath, selectedFile, {
+            upsert: true,
+            cacheControl: '31536000',
+          })
 
-          if (!uploadError && uploadData) {
-            const { data: publicUrlData } = supabase.storage
-              .from('avatars')
-              .getPublicUrl(uploadData.path)
-
-            if (publicUrlData?.publicUrl) {
-              finalUrl = publicUrlData.publicUrl
-            }
-          }
-        } catch (uploadErr) {
-          console.warn('Supabase storage upload failed, saving data URL directly:', uploadErr)
+        if (uploadError || !uploadData) {
+          throw new Error(uploadError?.message || 'প্রোফাইল ছবি স্টোরেজে আপলোড করা যায়নি।')
         }
+
+        const { data: publicUrlData } = supabase.storage
+          .from('avatars')
+          .getPublicUrl(uploadData.path)
+
+        if (!publicUrlData?.publicUrl) {
+          throw new Error('ছবির পাবলিক লিংক পাওয়া যায়নি।')
+        }
+
+        finalUrl = publicUrlData.publicUrl
       }
 
       await updateAvatarMutation.mutateAsync({

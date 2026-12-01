@@ -1006,8 +1006,8 @@ export function useBoarders(filters?: BoarderFilters) {
 
   return useQuery({
     queryKey: ['boarders', filters, isManager, assignedFlats],
-    staleTime: 60 * 1000,
-    gcTime: 5 * 60 * 1000,
+    staleTime: 1000 * 60 * 3,
+    gcTime: 10 * 60 * 1000,
     queryFn: async (): Promise<BoarderWithRelations[]> => {
       if (!isSupabaseConfigured) {
         const remote = await fetchRemoteBoarders()
@@ -1049,6 +1049,10 @@ export function useBoarders(filters?: BoarderFilters) {
       }
 
       const today = getDhakaTodayStr()
+      const BOARDER_LIST_SELECT =
+        'id, user_id, boarder_code, full_name, phone_number, email, photo_url, nid_passport_number, student_id, institution, department, session, guardian_name, guardian_phone, guardian_relation, present_address, permanent_address, emergency_contact, admission_date, leaving_date, status, remarks, created_at, updated_at'
+      const PROFILE_LIST_SELECT =
+        'id, email, full_name, phone_number, role, is_active, avatar_url, created_at, updated_at'
 
       // =========================================================================
       // ULTRA-FAST PENDING APPLICATION PIPELINE (LIGHTWEIGHT & CONCURRENT)
@@ -1059,12 +1063,12 @@ export function useBoarders(filters?: BoarderFilters) {
         const [directPendingRes, applicantProfilesRes, activeAllocsRes] = await Promise.all([
           supabase
             .from('boarders')
-            .select('*')
+            .select(BOARDER_LIST_SELECT)
             .eq('status', 'PENDING')
             .order('created_at', { ascending: false }),
           supabase
             .from('profiles')
-            .select('*')
+            .select(PROFILE_LIST_SELECT)
             .in('role', ['APPLICANT', 'BOARDER'])
             .order('created_at', { ascending: false }),
           supabase
@@ -1187,7 +1191,7 @@ export function useBoarders(filters?: BoarderFilters) {
         staffProfilesRes,
       ] = await Promise.all([
         supabase.rpc('get_admin_boarders_list'),
-        supabase.from('boarders').select('*').eq('status', 'PENDING'),
+        supabase.from('boarders').select(BOARDER_LIST_SELECT).eq('status', 'PENDING'),
         supabase
           .from('allocations')
           .select(`
@@ -1230,7 +1234,7 @@ export function useBoarders(filters?: BoarderFilters) {
           `)
           .eq('status', 'ACTIVE')
           .order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*').in('role', ['APPLICANT', 'BOARDER']),
+        supabase.from('profiles').select(PROFILE_LIST_SELECT).in('role', ['APPLICANT', 'BOARDER']),
         supabase.from('profiles').select('id').in('role', STAFF_ROLES),
       ])
 
@@ -1254,7 +1258,7 @@ export function useBoarders(filters?: BoarderFilters) {
         let query = supabase
           .from('boarders')
           .select(`
-            *,
+            ${BOARDER_LIST_SELECT},
             active_allocation:allocations(
               id,
               boarder_id,
@@ -1563,8 +1567,8 @@ export function useBoarders(filters?: BoarderFilters) {
 
       return result
     },
-    refetchInterval: 60000,
-    refetchOnWindowFocus: true,
+    refetchInterval: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
   })
 }
 

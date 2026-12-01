@@ -29,7 +29,7 @@ import {
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { createBoarderApplication } from '@/features/boarders/api/useBoarders'
-import { compressProfilePhoto } from '@/utils/imageCompression'
+import { compressProfilePhoto, compressVoucherImage } from '@/utils/imageCompression'
 
 export const RegisterPortal: React.FC = () => {
   const navigate = useNavigate()
@@ -125,22 +125,25 @@ export const RegisterPortal: React.FC = () => {
     setPhotoFileName(null)
   }
 
-  const handleDocumentUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMessage(null)
     if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0]
-      if (file.size > 10 * 1024 * 1024) {
+      const rawFile = e.target.files[0]
+      if (rawFile.size > 10 * 1024 * 1024) {
         setErrorMessage('ডকুমেন্টের সাইজ সর্বোচ্চ ১০ মেগাবাইট হতে পারবে।')
         return
       }
-      setDocumentFile(file)
-      setDocumentFileName(file.name)
-      setDocumentFileType(file.type === 'application/pdf' ? 'pdf' : 'image')
+      const processedFile = rawFile.type.startsWith('image/')
+        ? await compressVoucherImage(rawFile, 1600, 1600, 0.8)
+        : rawFile
+      setDocumentFile(processedFile)
+      setDocumentFileName(rawFile.name)
+      setDocumentFileType(rawFile.type === 'application/pdf' ? 'pdf' : 'image')
       const reader = new FileReader()
       reader.onloadend = () => {
         setDocumentPreview(reader.result as string)
       }
-      reader.readAsDataURL(file)
+      reader.readAsDataURL(processedFile)
     }
   }
 
@@ -239,9 +242,9 @@ export const RegisterPortal: React.FC = () => {
         }
       }
 
-      // Upload photo & document if provided
-      let finalPhotoUrl: string | undefined = photoPreview || undefined
-      let finalDocUrl: string | undefined = documentPreview || undefined
+      // Upload photo & document if provided (never persist large Base64 data URLs into Supabase Postgres)
+      let finalPhotoUrl: string | undefined = !isSupabaseConfigured ? (photoPreview || undefined) : undefined
+      let finalDocUrl: string | undefined = !isSupabaseConfigured ? (documentPreview || undefined) : undefined
 
       if (isSupabaseConfigured) {
         // Upload photo to avatars bucket
@@ -252,15 +255,17 @@ export const RegisterPortal: React.FC = () => {
             const pPath = `avatars/${userTag}_${Date.now()}.${ext}`
             const { data: pData, error: pErr } = await supabase.storage
               .from('avatars')
-              .upload(pPath, photoFile, { upsert: true, cacheControl: '3600' })
+              .upload(pPath, photoFile, { upsert: true, cacheControl: '31536000' })
             if (!pErr && pData) {
               const { data: pubData } = supabase.storage.from('avatars').getPublicUrl(pData.path)
               if (pubData?.publicUrl) {
                 finalPhotoUrl = pubData.publicUrl
               }
+            } else if (pErr) {
+              console.warn('Avatar storage upload error:', pErr.message)
             }
           } catch (e) {
-            console.warn('Avatar storage upload failed, using data URL fallback:', e)
+            console.warn('Avatar storage upload failed:', e)
           }
         }
 
@@ -272,12 +277,14 @@ export const RegisterPortal: React.FC = () => {
             const dPath = `nid_${userTag}_${Date.now()}_${cleanName}`
             const { data: dData, error: dErr } = await supabase.storage
               .from('boarder-documents')
-              .upload(dPath, documentFile, { upsert: true, cacheControl: '3600' })
+              .upload(dPath, documentFile, { upsert: true, cacheControl: '31536000' })
             if (!dErr && dData) {
               finalDocUrl = dData.path
+            } else if (dErr) {
+              console.warn('Document storage upload error:', dErr.message)
             }
           } catch (e) {
-            console.warn('Document storage upload failed, using data URL fallback:', e)
+            console.warn('Document storage upload failed:', e)
           }
         }
       }

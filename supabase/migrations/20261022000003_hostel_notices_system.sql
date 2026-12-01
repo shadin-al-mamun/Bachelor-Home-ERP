@@ -54,7 +54,7 @@ USING (
                 target_audience = 'FLAT'
                 AND target_flat_id IN (
                     SELECT r.flat_id
-                    FROM public.boarder_allocations ba
+                    FROM public.allocations ba
                     JOIN public.seats s ON s.id = ba.seat_id
                     JOIN public.rooms r ON r.id = s.room_id
                     JOIN public.boarders b ON b.id = ba.boarder_id

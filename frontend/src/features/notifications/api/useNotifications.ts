@@ -138,7 +138,8 @@ export const useNotifications = () => {
 
       return (data || []) as SystemNotification[]
     },
-    refetchInterval: 60000, // Poll every 60s as fallback
+    staleTime: 1000 * 60 * 2,
+    refetchInterval: 1000 * 60 * 5, // 5m fallback poll alongside realtime channel
   })
 
   // 2. Real-time Subscription via Supabase Realtime Channel

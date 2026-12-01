@@ -201,12 +201,12 @@ USING (
     OR (
         EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'MANAGER')
         AND (
-            collected_by = auth.uid()
-            OR account_id IN (
+            received_by = auth.uid()
+            OR destination_account_id IN (
                 SELECT id FROM public.financial_accounts WHERE assigned_manager_id = auth.uid()
             )
             OR (
-                collected_by IS NULL
+                received_by IS NULL
                 AND boarder_id IN (
                     SELECT a.boarder_id FROM public.allocations a
                     JOIN public.seats s ON a.seat_id = s.id

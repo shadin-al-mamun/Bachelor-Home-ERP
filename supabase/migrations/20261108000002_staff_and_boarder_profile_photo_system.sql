@@ -207,7 +207,9 @@ BEGIN
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.submit_boarder_application TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.submit_boarder_application(
+    UUID, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, TEXT, VARCHAR, VARCHAR, TEXT, VARCHAR, VARCHAR, VARCHAR, TEXT, TEXT, TEXT
+) TO anon, authenticated, service_role;
 
 -- 4. Create update_user_avatar RPC function
 CREATE OR REPLACE FUNCTION public.update_user_avatar(

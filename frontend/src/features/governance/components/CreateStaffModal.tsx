@@ -226,7 +226,7 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({
         const pPath = `staff/${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`
         const { data: pData, error: pErr } = await supabase.storage
           .from('avatars')
-          .upload(pPath, photoFile, { upsert: true, cacheControl: '3600' })
+          .upload(pPath, photoFile, { upsert: true, cacheControl: '31536000' })
         if (!pErr && pData) {
           const { data: pubData } = supabase.storage.from('avatars').getPublicUrl(pData.path)
           if (pubData?.publicUrl) {
@@ -234,10 +234,9 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({
           }
         }
       } catch (e) {
-        console.warn('Staff photo storage upload failed, using dataUrl fallback:', e)
-        finalAvatarUrl = photoPreview
+        console.warn('Staff photo storage upload failed:', e)
       }
-    } else if (photoPreview) {
+    } else if (!isSupabaseConfigured && photoPreview) {
       finalAvatarUrl = photoPreview
     }
 

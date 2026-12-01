@@ -502,7 +502,8 @@ export function useManagerCashSession(managerId?: string, sessionDate?: string) 
         movements: [],
       }
     },
-    refetchInterval: 60000,
+    staleTime: 1000 * 60 * 3,
+    refetchInterval: 1000 * 60 * 5,
   })
 }
 
@@ -535,7 +536,8 @@ export function usePendingHandovers(currentUserId: string = 'usr-mgr1') {
         receiver_name: row.receiver?.full_name || 'প্রাপক ম্যানেজার',
       }))
     },
-    refetchInterval: 60000,
+    staleTime: 1000 * 60 * 3,
+    refetchInterval: 1000 * 60 * 5,
   })
 }
 

@@ -30,15 +30,20 @@ WHERE boarder_id IN (
        OR p.role IN ('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ACCOUNTANT', 'MEAL_OPERATOR', 'AUDITOR')
 );
 
-DELETE FROM public.meal_records 
-WHERE boarder_id IN (
-    SELECT b.id 
-    FROM public.boarders b
-    LEFT JOIN public.profiles p ON b.user_id = p.id
-    WHERE b.boarder_code = 'BDR-2026-4071'
-       OR b.email = 'shadin0158@gmail.com'
-       OR p.role IN ('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ACCOUNTANT', 'MEAL_OPERATOR', 'AUDITOR')
-);
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'meal_records') THEN
+        DELETE FROM public.meal_records 
+        WHERE boarder_id IN (
+            SELECT b.id 
+            FROM public.boarders b
+            LEFT JOIN public.profiles p ON b.user_id = p.id
+            WHERE b.boarder_code = 'BDR-2026-4071'
+               OR b.email = 'shadin0158@gmail.com'
+               OR p.role IN ('SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ACCOUNTANT', 'MEAL_OPERATOR', 'AUDITOR')
+        );
+    END IF;
+END $$;
 
 -- 2. DELETE STAFF FROM THE RESIDENT BOARDERS TABLE
 -- (Note: This does NOT delete auth.users or public.profiles. Staff keep full login & admin access!)

@@ -562,7 +562,8 @@ export function useKitchenMealSummary(mealDate?: string) {
         },
       }
     },
-    refetchInterval: 60000, // Polite background polling to conserve database quota
+    staleTime: 1000 * 60 * 2,
+    refetchInterval: 1000 * 60 * 5, // 5m background polling to conserve Supabase egress quota
   })
 }
 

@@ -418,7 +418,6 @@ $$;
 -- 3. VOID HISTORICAL ACCIDENTAL MEAL CHARGES FOR STAFF
 UPDATE public.boarder_charges bc
 SET status = 'VOID',
-    due_amount = 0.00,
     updated_at = timezone('Asia/Dhaka', now())
 FROM public.boarders b
 WHERE bc.boarder_id = b.id
