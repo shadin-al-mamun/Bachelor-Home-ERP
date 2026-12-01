@@ -1060,16 +1060,21 @@ export function useBoarders(filters?: BoarderFilters) {
       // bypass the heavy full-hostel allocations tree join entirely.
       // =========================================================================
       if (filters?.status === 'PENDING') {
-        const [directPendingRes, applicantProfilesRes, activeAllocsRes] = await Promise.all([
+        const [directPendingRes, nonPendingBoardersRes, applicantProfilesRes, activeAllocsRes] = await Promise.all([
           supabase
             .from('boarders')
             .select(BOARDER_LIST_SELECT)
             .eq('status', 'PENDING')
             .order('created_at', { ascending: false }),
           supabase
+            .from('boarders')
+            .select('id, user_id, phone_number, email, status')
+            .neq('status', 'PENDING'),
+          supabase
             .from('profiles')
             .select(PROFILE_LIST_SELECT)
             .in('role', ['APPLICANT', 'BOARDER'])
+            .eq('is_active', true)
             .order('created_at', { ascending: false }),
           supabase
             .from('allocations')
@@ -1078,6 +1083,7 @@ export function useBoarders(filters?: BoarderFilters) {
         ])
 
         const directPending = directPendingRes.data || []
+        const nonPendingBoarders = nonPendingBoardersRes.data || []
         const applicantProfiles = applicantProfilesRes.data || []
         const activeAllocs = activeAllocsRes.data || []
         const allocatedBoarderIds = new Set<string>()
@@ -1113,13 +1119,17 @@ export function useBoarders(filters?: BoarderFilters) {
             allocation_history: [],
           }))
 
-        const knownBoarderIds = new Set(pendingList.map((b: any) => b.id))
-        const knownUserIds = new Set(pendingList.map((b: any) => b.user_id).filter(Boolean))
-        const knownPhones = new Set(pendingList.map((b: any) => cleanPhone(b.phone_number)).filter(Boolean))
-        const knownEmails = new Set(pendingList.map((b: any) => (b.email ? b.email.toLowerCase().trim() : '')).filter(Boolean))
+        // Track ALL known boarders (PENDING, REJECTED, ACTIVE, LEFT) so rejected/active/left
+        // applicants are NEVER re-synthesized as phantom APP-xxxxxx pending cards from profiles.
+        const allKnownBoarders = [...pendingList, ...nonPendingBoarders]
+        const knownBoarderIds = new Set(allKnownBoarders.map((b: any) => b.id))
+        const knownUserIds = new Set(allKnownBoarders.map((b: any) => b.user_id).filter(Boolean))
+        const knownPhones = new Set(allKnownBoarders.map((b: any) => cleanPhone(b.phone_number)).filter(Boolean))
+        const knownEmails = new Set(allKnownBoarders.map((b: any) => (b.email ? b.email.toLowerCase().trim() : '')).filter(Boolean))
 
         // Merge unallocated applicant profiles
         applicantProfiles.forEach((p: any) => {
+          if (p.is_active === false) return
           const pPhone = cleanPhone(p.phone_number)
           const pEmail = p.email ? p.email.toLowerCase().trim() : ''
 
@@ -1452,7 +1462,8 @@ export function useBoarders(filters?: BoarderFilters) {
               return // NEVER add as pending!
             }
 
-            // Genuinely unallocated profile candidate
+            // Genuinely unallocated active profile candidate
+            if (p.is_active === false) return
             const isApproved = p.role === 'BOARDER'
             pendingFromProfiles.push({
               id: p.id,
@@ -2230,12 +2241,27 @@ export function useRejectApplicantMutation() {
 
         if (error) throw error
         bdrResult = data
+
+        // Also deactivate the linked applicant profile so it never resurfaces as APP-xxxxxx
+        if (existingBdr.user_id) {
+          await supabase
+            .from('profiles')
+            .update({ is_active: false, updated_at: new Date().toISOString() })
+            .eq('id', existingBdr.user_id)
+        } else if (existingBdr.phone_number) {
+          await supabase
+            .from('profiles')
+            .update({ is_active: false, updated_at: new Date().toISOString() })
+            .eq('phone_number', existingBdr.phone_number)
+            .eq('role', 'APPLICANT')
+        }
       } else {
-        // boarderId is an applicant profile ID
-        await supabase
+        // boarderId is an applicant profile ID (no boarders row yet)
+        const { error: profErr } = await supabase
           .from('profiles')
-          .update({ role: 'GUEST', updated_at: new Date().toISOString() })
+          .update({ is_active: false, updated_at: new Date().toISOString() })
           .eq('id', boarderId)
+        if (profErr) throw profErr
       }
 
       // Also sync to local storage
