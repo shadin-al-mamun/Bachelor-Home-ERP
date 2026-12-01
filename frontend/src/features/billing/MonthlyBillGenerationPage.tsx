@@ -16,8 +16,6 @@ import {
   CreditCard,
   Check,
   Sparkles,
-  User,
-  Tag,
   ExternalLink,
   Info,
 } from 'lucide-react'
@@ -29,6 +27,10 @@ import {
   useGenerateMonthlyCharges,
   useAddManualCharge,
 } from './api/useBilling'
+import {
+  SearchableBoarderSelect,
+  ChargeTypeSelectWithAdd,
+} from './components/ManualChargeSelectors'
 import {
   useFlatUtilityBillingPreview,
   useGenerateBatchFlatUtilityBills,
@@ -51,15 +53,6 @@ interface FlatRowState {
   cookBill: number
   otherBill: number
 }
-
-const CHARGE_TYPE_OPTIONS: { value: ChargeType; label: string }[] = [
-  { value: 'SECURITY_DEPOSIT', label: 'জামানত সংগ্রহ (Security Deposit)' },
-  { value: 'ADMISSION_FEE', label: 'এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)' },
-  { value: 'UTILITY', label: 'ইউটিলিটি চার্জ (Utility)' },
-  { value: 'PENALTY', label: 'জরিমানা / লেট ফি (Penalty)' },
-  { value: 'MEAL', label: 'খাবার সমন্বয় ফি (Meal Adjustment)' },
-  { value: 'OTHER', label: 'অন্যান্য সার্ভিস ফি (Other Fee)' },
-]
 
 export const MonthlyBillGenerationPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -344,7 +337,9 @@ export const MonthlyBillGenerationPage: React.FC = () => {
   // TAB 4: ADD OTHER CHARGES STATE
   // ==========================================
   const [manualBoarderId, setManualBoarderId] = useState('')
+  const [manualChargeOptionKey, setManualChargeOptionKey] = useState<string>('UTILITY')
   const [manualChargeType, setManualChargeType] = useState<ChargeType>('UTILITY')
+  const [manualCustomTypeLabel, setManualCustomTypeLabel] = useState<string>('')
   const [manualBillingMonth, setManualBillingMonth] = useState(defaultCurrentMonth)
   const [manualAmount, setManualAmount] = useState<number | ''>('')
   const [manualDueDate, setManualDueDate] = useState(`${defaultCurrentMonth}-15`)
@@ -374,7 +369,10 @@ export const MonthlyBillGenerationPage: React.FC = () => {
         billingMonth: `${manualBillingMonth}-01`,
         amount: Number(manualAmount),
         dueDate: manualDueDate,
-        description: manualDescription.trim() || 'অন্যান্য সার্ভিস চার্জ',
+        description:
+          manualDescription.trim() ||
+          manualCustomTypeLabel ||
+          'অন্যান্য সার্ভিস চার্জ',
       })
 
       setManualStatus({
@@ -1316,80 +1314,54 @@ export const MonthlyBillGenerationPage: React.FC = () => {
               </div>
 
               <form onSubmit={handleAddManualCharge} className="space-y-4">
-                {/* Boarder Selection */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-rose-400" />
-                      বোর্ডার নির্বাচন করুন <span className="text-rose-400">*</span>
-                    </span>
-                    <span className="text-[10px] text-slate-500">মোট সক্রিয়: {activeBoarders.length} জন</span>
-                  </label>
-                  <select
-                    required
-                    value={manualBoarderId}
-                    onChange={(e) => {
-                      const newId = e.target.value
-                      setManualBoarderId(newId)
-                      if (manualChargeType === 'SECURITY_DEPOSIT') {
-                        const b = activeBoarders.find((item) => item.id === newId)
+                {/* Searchable Boarder Selection */}
+                <SearchableBoarderSelect
+                  boarders={activeBoarders}
+                  value={manualBoarderId}
+                  onChange={(newId) => {
+                    setManualBoarderId(newId)
+                    if (manualChargeType === 'SECURITY_DEPOSIT') {
+                      const b = activeBoarders.find((item) => item.id === newId)
+                      if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
+                        setManualAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || '')
+                      }
+                    } else if (manualChargeType === 'ADMISSION_FEE' && !manualCustomTypeLabel) {
+                      setManualAmount(500)
+                      if (!manualDescription || manualDescription === 'ইউটিলিটি বিল') {
+                        setManualDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
+                      }
+                    }
+                  }}
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Charge Type (with Custom Type Adder) */}
+                  <ChargeTypeSelectWithAdd
+                    selectedOptionKey={manualChargeOptionKey}
+                    onSelect={(optionKey, newType, customLabel) => {
+                      setManualChargeOptionKey(optionKey)
+                      setManualChargeType(newType)
+                      setManualCustomTypeLabel(customLabel || '')
+                      if (customLabel) {
+                        setManualDescription(customLabel)
+                        return
+                      }
+                      if (newType === 'SECURITY_DEPOSIT') {
+                        if (!manualDescription || manualDescription === 'ইউটিলিটি বিল' || manualDescription.includes('সার্ভিস চার্জ')) {
+                          setManualDescription('জামানত সংগ্রহ (Security Deposit)')
+                        }
+                        const b = activeBoarders.find((item) => item.id === manualBoarderId)
                         if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
                           setManualAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || '')
                         }
-                      } else if (manualChargeType === 'ADMISSION_FEE') {
-                        setManualAmount(500)
-                        if (!manualDescription || manualDescription === 'ইউটিলিটি বিল') {
+                      } else if (newType === 'ADMISSION_FEE') {
+                        if (!manualDescription || manualDescription === 'ইউটিলিটি বিল' || manualDescription.includes('জামানত')) {
                           setManualDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
                         }
+                        setManualAmount(500)
                       }
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/50"
-                  >
-                    <option value="">-- বোর্ডার বাছাই করুন --</option>
-                    {activeBoarders.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.full_name} ({b.boarder_code}) - {b.active_allocation?.seat?.room?.flat?.name || 'ফ্ল্যাট নেই'} ({b.active_allocation?.seat?.room?.room_code || '-'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Charge Type */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-indigo-400" />
-                      চার্জের ধরন <span className="text-rose-400">*</span>
-                    </label>
-                    <select
-                      value={manualChargeType}
-                      onChange={(e) => {
-                        const newType = e.target.value as ChargeType
-                        setManualChargeType(newType)
-                        if (newType === 'SECURITY_DEPOSIT') {
-                          if (!manualDescription || manualDescription === 'ইউটিলিটি বিল' || manualDescription.includes('সার্ভিস চার্জ')) {
-                            setManualDescription('জামানত সংগ্রহ (Security Deposit)')
-                          }
-                          const b = activeBoarders.find((item) => item.id === manualBoarderId)
-                          if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
-                            setManualAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || '')
-                          }
-                        } else if (newType === 'ADMISSION_FEE') {
-                          if (!manualDescription || manualDescription === 'ইউটিলিটি বিল' || manualDescription.includes('জামানত')) {
-                            setManualDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
-                          }
-                          setManualAmount(500)
-                        }
-                      }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/50"
-                    >
-                      {CHARGE_TYPE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  />
 
                   {/* Amount */}
                   <div className="space-y-1.5">

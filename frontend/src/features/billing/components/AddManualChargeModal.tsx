@@ -5,22 +5,14 @@ import { Input } from '@/components/common/Input'
 import { useAddManualCharge } from '../api/useBilling'
 import { useBoarders } from '@/features/boarders/api/useBoarders'
 import type { ChargeType } from '@/types/database'
-import { PlusCircle, User, AlertCircle, CheckCircle2, Tag, Calendar } from 'lucide-react'
+import { PlusCircle, AlertCircle, CheckCircle2, Calendar } from 'lucide-react'
+import { SearchableBoarderSelect, ChargeTypeSelectWithAdd } from './ManualChargeSelectors'
 
 interface AddManualChargeModalProps {
   isOpen: boolean
   onClose: () => void
   preSelectedBoarderId?: string
 }
-
-const CHARGE_TYPE_OPTIONS: { value: ChargeType; label: string }[] = [
-  { value: 'SECURITY_DEPOSIT', label: 'জামানত সংগ্রহ (Security Deposit)' },
-  { value: 'ADMISSION_FEE', label: 'এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)' },
-  { value: 'UTILITY', label: 'ইউটিলিটি চার্জ (Utility)' },
-  { value: 'PENALTY', label: 'জরিমানা / লেট ফি (Penalty)' },
-  { value: 'MEAL', label: 'খাবার সমন্বয় ফি (Meal Adjustment)' },
-  { value: 'OTHER', label: 'অন্যান্য সার্ভিস ফি (Other Fee)' },
-]
 
 function getDefaultBillingDates() {
   const now = new Date()
@@ -42,7 +34,9 @@ export const AddManualChargeModal: React.FC<AddManualChargeModalProps> = ({
   const { defaultMonth, defaultDueDate } = getDefaultBillingDates()
 
   const [boarderId, setBoarderId] = useState(preSelectedBoarderId || '')
+  const [chargeOptionKey, setChargeOptionKey] = useState<string>('UTILITY')
   const [chargeType, setChargeType] = useState<ChargeType>('UTILITY')
+  const [customTypeLabel, setCustomTypeLabel] = useState<string>('')
   const [billingMonth, setBillingMonth] = useState(defaultMonth)
   const [amount, setAmount] = useState<number>(0)
   const [dueDate, setDueDate] = useState(defaultDueDate)
@@ -58,7 +52,9 @@ export const AddManualChargeModal: React.FC<AddManualChargeModalProps> = ({
       setErrorMsg(null)
       setIsSuccess(false)
       setBoarderId(preSelectedBoarderId || '')
+      setChargeOptionKey('UTILITY')
       setChargeType('UTILITY')
+      setCustomTypeLabel('')
       setAmount(0)
       setDescription('')
       setBillingMonth(dates.defaultMonth)
@@ -124,78 +120,55 @@ export const AddManualChargeModal: React.FC<AddManualChargeModalProps> = ({
         )}
 
         {/* Boarder Selection */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-primary-400" />
-            বর্ডার নির্বাচন করুন <span className="text-rose-400">*</span>
-          </label>
-          <select
-            value={boarderId}
-            onChange={(e) => {
-              const newBId = e.target.value
-              setBoarderId(newBId)
-              if (chargeType === 'SECURITY_DEPOSIT') {
-                const b = boarders.find((item) => item.id === newBId)
-                if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
-                  setAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || 0)
-                }
-              } else if (chargeType === 'ADMISSION_FEE') {
-                setAmount(500)
-                if (!description || description === 'ইউটিলিটি বিল') {
-                  setDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
-                }
+        <SearchableBoarderSelect
+          boarders={boarders}
+          value={boarderId}
+          disabled={Boolean(preSelectedBoarderId)}
+          showFlatInfo={false}
+          onChange={(newBId) => {
+            setBoarderId(newBId)
+            if (chargeType === 'SECURITY_DEPOSIT') {
+              const b = boarders.find((item) => item.id === newBId)
+              if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
+                setAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || 0)
               }
-            }}
-            disabled={Boolean(preSelectedBoarderId)}
-            className="w-full px-3 py-2 bg-slate-900/80 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:border-primary-500"
-            required
-          >
-            <option value="">বর্ডার নির্বাচন করুন...</option>
-            {boarders.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.full_name} ({b.boarder_code}) — {b.phone_number}
-              </option>
-            ))}
-          </select>
-        </div>
+            } else if (chargeType === 'ADMISSION_FEE' && !customTypeLabel) {
+              setAmount(500)
+              if (!description || description === 'ইউটিলিটি বিল') {
+                setDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
+              }
+            }
+          }}
+        />
 
         {/* Charge Type & Billing Month */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-indigo-400" />
-              চার্জের ধরন (Charge Type) <span className="text-rose-400">*</span>
-            </label>
-            <select
-              value={chargeType}
-              onChange={(e) => {
-                const newType = e.target.value as ChargeType
-                setChargeType(newType)
-                if (newType === 'SECURITY_DEPOSIT') {
-                  if (!description || description === 'ইউটিলিটি বিল' || description.includes('সার্ভিস চার্জ')) {
-                    setDescription('জামানত সংগ্রহ (Security Deposit)')
-                  }
-                  const b = boarders.find((item) => item.id === boarderId)
-                  if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
-                    setAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || 0)
-                  }
-                } else if (newType === 'ADMISSION_FEE') {
-                  if (!description || description === 'ইউটিলিটি বিল' || description.includes('জামানত')) {
-                    setDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
-                  }
-                  setAmount(500)
+          <ChargeTypeSelectWithAdd
+            selectedOptionKey={chargeOptionKey}
+            onSelect={(optionKey, newType, customLabel) => {
+              setChargeOptionKey(optionKey)
+              setChargeType(newType)
+              setCustomTypeLabel(customLabel || '')
+              if (customLabel) {
+                setDescription(customLabel)
+                return
+              }
+              if (newType === 'SECURITY_DEPOSIT') {
+                if (!description || description === 'ইউটিলিটি বিল' || description.includes('সার্ভিস চার্জ')) {
+                  setDescription('জামানত সংগ্রহ (Security Deposit)')
                 }
-              }}
-              className="w-full px-3 py-2 bg-slate-900/80 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500"
-              required
-            >
-              {CHARGE_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+                const b = boarders.find((item) => item.id === boarderId)
+                if (b && (b.active_allocation?.security_deposit || b.active_allocation?.monthly_rent)) {
+                  setAmount(b.active_allocation.security_deposit || b.active_allocation.monthly_rent || 0)
+                }
+              } else if (newType === 'ADMISSION_FEE') {
+                if (!description || description === 'ইউটিলিটি বিল' || description.includes('জামানত')) {
+                  setDescription('এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)')
+                }
+                setAmount(500)
+              }
+            }}
+          />
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">

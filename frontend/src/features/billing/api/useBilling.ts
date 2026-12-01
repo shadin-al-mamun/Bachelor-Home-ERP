@@ -216,6 +216,138 @@ export function useGenerateMonthlyCharges() {
   })
 }
 
+export const DEFAULT_CHARGE_TYPE_OPTIONS: { value: ChargeType; label: string }[] = [
+  { value: 'SECURITY_DEPOSIT', label: 'জামানত সংগ্রহ (Security Deposit)' },
+  { value: 'ADMISSION_FEE', label: 'এককালীন অফেরতযোগ্য সার্ভিস চার্জ (Admission Service Charge)' },
+  { value: 'UTILITY', label: 'ইউটিলিটি চার্জ (Utility)' },
+  { value: 'PENALTY', label: 'জরিমানা / লেট ফি (Penalty)' },
+  { value: 'MEAL', label: 'খাবার সমন্বয় ফি (Meal Adjustment)' },
+  { value: 'OTHER', label: 'অন্যান্য সার্ভিস ফি (Other Fee)' },
+]
+
+export interface CustomChargeTypeItem {
+  id: string
+  code: string
+  label: string
+  baseChargeType: ChargeType
+}
+
+const CUSTOM_CHARGE_TYPES_STORAGE_KEY = 'bachelor_home_custom_charge_types_v1'
+const VALID_BASE_CHARGE_TYPES: ChargeType[] = [
+  'SECURITY_DEPOSIT',
+  'ADMISSION_FEE',
+  'UTILITY',
+  'PENALTY',
+  'MEAL',
+  'OTHER',
+]
+
+function normalizeBaseChargeType(raw?: string | null): ChargeType {
+  if (raw && VALID_BASE_CHARGE_TYPES.includes(raw as ChargeType)) {
+    return raw as ChargeType
+  }
+  return 'OTHER'
+}
+
+export function useCustomChargeTypes() {
+  return useQuery({
+    queryKey: ['custom-charge-types'],
+    queryFn: async (): Promise<CustomChargeTypeItem[]> => {
+      if (!isSupabaseConfigured) {
+        try {
+          const raw = localStorage.getItem(CUSTOM_CHARGE_TYPES_STORAGE_KEY)
+          return raw ? JSON.parse(raw) : []
+        } catch {
+          return []
+        }
+      }
+
+      const { data, error } = await supabase
+        .from('billing_heads')
+        .select('id, code, name_bn, name_en, description')
+        .eq('category', 'CUSTOM_MANUAL_CHARGE')
+        .eq('is_active', true)
+        .order('created_at', { ascending: true })
+
+      if (error) {
+        console.warn('Could not load custom charge types:', error.message)
+        return []
+      }
+
+      return (data || []).map((row: any) => ({
+        id: row.id,
+        code: row.code,
+        label: row.name_bn,
+        baseChargeType: normalizeBaseChargeType(row.description || row.name_en),
+      }))
+    },
+    staleTime: 1000 * 60 * 5,
+  })
+}
+
+export function useCreateCustomChargeType() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      label,
+      baseChargeType = 'OTHER',
+    }: {
+      label: string
+      baseChargeType?: ChargeType
+    }): Promise<CustomChargeTypeItem> => {
+      const cleanLabel = label.trim()
+      if (!cleanLabel) {
+        throw new Error('চার্জের ধরনের নাম লিখুন।')
+      }
+
+      const code = `CUSTOM_${Date.now()}`
+      if (!isSupabaseConfigured) {
+        const item: CustomChargeTypeItem = {
+          id: `custom-${Date.now()}`,
+          code,
+          label: cleanLabel,
+          baseChargeType,
+        }
+        try {
+          const raw = localStorage.getItem(CUSTOM_CHARGE_TYPES_STORAGE_KEY)
+          const existing: CustomChargeTypeItem[] = raw ? JSON.parse(raw) : []
+          localStorage.setItem(CUSTOM_CHARGE_TYPES_STORAGE_KEY, JSON.stringify([...existing, item]))
+        } catch {
+          // ignore
+        }
+        return item
+      }
+
+      const { data, error } = await supabase
+        .from('billing_heads')
+        .insert({
+          code,
+          name_bn: cleanLabel.slice(0, 100),
+          name_en: baseChargeType,
+          category: 'CUSTOM_MANUAL_CHARGE',
+          description: baseChargeType,
+          is_active: true,
+        })
+        .select('id, code, name_bn, name_en, description')
+        .single()
+
+      if (error) {
+        throw new Error(error.message || 'নতুন চার্জের ধরন যুক্ত করা যায়নি।')
+      }
+
+      return {
+        id: data.id,
+        code: data.code,
+        label: data.name_bn,
+        baseChargeType: normalizeBaseChargeType(data.description || data.name_en),
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['custom-charge-types'] })
+    },
+  })
+}
+
 export interface AddManualChargeParams {
   boarderId: string
   chargeType: ChargeType
