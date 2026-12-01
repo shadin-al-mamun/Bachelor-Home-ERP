@@ -328,8 +328,8 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         ] = await Promise.all([
           rpcPromise,
           supabase.from('seats').select('id, status, room:rooms(flat_id)'),
-          supabase.from('boarder_charges').select('amount, paid_amount, status, due_date, billing_month, boarder_id'),
-          supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id').eq('is_void', false),
+          supabase.from('boarder_charges').select('amount, paid_amount, status, due_date, billing_month, boarder_id, charge_type').neq('status', 'VOID'),
+          supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id, payment_method, transaction_reference, remarks').eq('is_void', false),
           supabase.from('expenses').select('id, amount, approval_status, expense_date, paid_by, flat_id, building_id, source_account_id, expense_voucher_no, description').eq('approval_status', 'APPROVED'),
           supabase.from('incomes').select('id, amount, income_date, destination_account_id'),
           supabase
@@ -364,8 +364,25 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
 
         let seats = seatsRes.data || []
         let rawAllocations = (allocationsRes.data || []) as any[]
-        let allCharges = chargesRes.data || []
-        let allReceipts = receiptsRes.data || []
+        let allCharges = (chargesRes.data || []).filter(
+          (c: any) => c.status !== 'VOID' && c.charge_type !== 'SECURITY_DEPOSIT'
+        )
+        let allReceipts = (receiptsRes.data || []).filter((r: any) => {
+          const remarks = String(r?.remarks || '')
+          const ref = String(r?.transaction_reference || '')
+          const method = String(r?.payment_method || '')
+          return (
+            method !== 'ADJUSTMENT' &&
+            !remarks.includes('[SECURITY_DEPOSIT]') &&
+            !ref.includes('[SECURITY_DEPOSIT]') &&
+            !remarks.includes('[OPENING_DEPOSIT]') &&
+            !ref.includes('[OPENING_DEPOSIT]') &&
+            !remarks.includes('[OFFLINE_DEPOSIT]') &&
+            !ref.includes('[OFFLINE_DEPOSIT]') &&
+            !remarks.includes('[DEPOSIT_ADJUSTMENT]') &&
+            !ref.includes('[DEPOSIT_ADJUSTMENT]')
+          )
+        })
         let allExpenses = (expensesRes.data || []) as any[]
         let allIncomes = incomesRes.data || []
         let allGuestBookings = (guestBookingsRes.data || []) as any[]
