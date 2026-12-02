@@ -10,6 +10,38 @@ import {
   type CustomChargeTypeItem,
 } from '../api/useBilling'
 
+export function filterBoardersByQuery<
+  T extends {
+    full_name?: string | null
+    boarder_code?: string | null
+    phone_number?: string | null
+    active_allocation?: any
+  }
+>(boarders: T[], searchQuery: string): T[] {
+  const raw = searchQuery.trim()
+  if (!raw) return boarders
+  const qLower = raw.toLowerCase()
+  const qDigits = convertBengaliDigits(raw).replace(/\D/g, '')
+
+  return boarders.filter((b) => {
+    const nameMatch = b.full_name?.toLowerCase().includes(qLower)
+    const codeMatch = b.boarder_code?.toLowerCase().includes(qLower)
+    const alloc = Array.isArray(b.active_allocation) ? b.active_allocation[0] : b.active_allocation
+    const flatName = alloc?.seat?.room?.flat?.name?.toLowerCase() || ''
+    const flatCode = alloc?.seat?.room?.flat?.flat_code?.toLowerCase() || ''
+    const roomCode = alloc?.seat?.room?.room_code?.toLowerCase() || ''
+    const locMatch = flatName.includes(qLower) || flatCode.includes(qLower) || roomCode.includes(qLower)
+
+    const rawPhone = b.phone_number || ''
+    const phoneNormalized = convertBengaliDigits(rawPhone).replace(/\D/g, '')
+    const phoneMatch =
+      rawPhone.toLowerCase().includes(qLower) ||
+      (qDigits.length > 0 && phoneNormalized.includes(qDigits))
+
+    return Boolean(nameMatch || codeMatch || locMatch || phoneMatch)
+  })
+}
+
 interface SearchableBoarderSelectProps {
   boarders: BoarderWithRelations[]
   value: string
@@ -29,29 +61,10 @@ export const SearchableBoarderSelect: React.FC<SearchableBoarderSelectProps> = (
 }) => {
   const [searchQuery, setSearchQuery] = useState('')
 
-  const filteredBoarders = useMemo(() => {
-    const raw = searchQuery.trim()
-    if (!raw) return boarders
-    const qLower = raw.toLowerCase()
-    const qDigits = convertBengaliDigits(raw).replace(/\D/g, '')
-
-    return boarders.filter((b) => {
-      const nameMatch = b.full_name?.toLowerCase().includes(qLower)
-      const codeMatch = b.boarder_code?.toLowerCase().includes(qLower)
-      const flatName = b.active_allocation?.seat?.room?.flat?.name?.toLowerCase() || ''
-      const flatCode = b.active_allocation?.seat?.room?.flat?.flat_code?.toLowerCase() || ''
-      const roomCode = b.active_allocation?.seat?.room?.room_code?.toLowerCase() || ''
-      const locMatch = flatName.includes(qLower) || flatCode.includes(qLower) || roomCode.includes(qLower)
-
-      const rawPhone = b.phone_number || ''
-      const phoneNormalized = convertBengaliDigits(rawPhone).replace(/\D/g, '')
-      const phoneMatch =
-        rawPhone.toLowerCase().includes(qLower) ||
-        (qDigits.length > 0 && phoneNormalized.includes(qDigits))
-
-      return Boolean(nameMatch || codeMatch || locMatch || phoneMatch)
-    })
-  }, [boarders, searchQuery])
+  const filteredBoarders = useMemo(
+    () => filterBoardersByQuery(boarders, searchQuery),
+    [boarders, searchQuery]
+  )
 
   const selectedBoarder = useMemo(
     () => boarders.find((b) => b.id === value) || null,

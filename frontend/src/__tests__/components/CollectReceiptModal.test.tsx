@@ -161,5 +161,24 @@ describe('CollectReceiptModal.test.tsx - Payment Auto-Distribution to Oldest Due
       fireEvent.change(amountInputs[0], { target: { value: '4500' } })
       expect((amountInputs[0] as HTMLInputElement).value).toBe('4500')
     })
+
+    it('renders boarder search bar and filters/selects matching boarder when no preSelectedBoarderId is given', () => {
+      render(
+        <CollectReceiptModal
+          isOpen={true}
+          onClose={vi.fn()}
+        />
+      )
+
+      const searchInput = screen.getByPlaceholderText('নাম, বোর্ডার কোড, মোবাইল নম্বর বা ফ্ল্যাট লিখে খুঁজুন...')
+      expect(searchInput).toBeInTheDocument()
+
+      fireEvent.change(searchInput, { target: { value: '01711000001' } })
+      expect(screen.getByText('পাওয়া গেছে: 1 / 1 জন')).toBeInTheDocument()
+      expect(screen.getAllByText(/তানভীর আহমেদ/).length).toBeGreaterThanOrEqual(2)
+
+      fireEvent.change(searchInput, { target: { value: 'unknown-999' } })
+      expect(screen.getByText('পাওয়া গেছে: 0 / 1 জন')).toBeInTheDocument()
+    })
   })
 })

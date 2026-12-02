@@ -33,6 +33,8 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { CreateFinancialAccountModal } from '@/features/finance/components/CreateFinancialAccountModal'
+import { Search, X } from 'lucide-react'
+import { filterBoardersByQuery } from './ManualChargeSelectors'
 
 interface CollectReceiptModalProps {
   isOpen: boolean
@@ -74,6 +76,11 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   }, [accounts, currentUser])
 
   const [boarderId, setBoarderId] = useState(preSelectedBoarderId || '')
+  const [boarderSearch, setBoarderSearch] = useState('')
+  const filteredBoarders = useMemo(
+    () => filterBoardersByQuery(boarders, boarderSearch),
+    [boarders, boarderSearch]
+  )
   const { data: unpaidCharges = [] } = useUnpaidCharges(boarderId)
   const { data: boarderReceipts = [] } = useReceipts({ boarderId: boarderId || undefined, status: 'VALID' })
 
@@ -195,6 +202,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
     if (isOpen) {
       setErrorMsg(null)
       setCreatedReceipt(null)
+      setBoarderSearch('')
       setBoarderId(preSelectedBoarderId || '')
       setBillingMonth(new Date().toISOString().slice(0, 7))
       setCollectionDate(new Date().toISOString().slice(0, 10))
@@ -566,6 +574,68 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
             </div>
           )}
 
+          {/* Top Bar: Instant Boarder Search */}
+          {!preSelectedBoarderId && (
+            <div className="p-3 bg-slate-900/70 border border-slate-800 rounded-xl space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-primary-400" />
+                  বর্ডার সার্চ করুন
+                </label>
+                <span className="text-[11px] text-slate-400">
+                  {boarderSearch.trim()
+                    ? `পাওয়া গেছে: ${filteredBoarders.length} / ${boarders.length} জন`
+                    : `মোট সক্রিয় বর্ডার: ${boarders.length} জন`}
+                </span>
+              </div>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={boarderSearch}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setBoarderSearch(val)
+                    const matches = filterBoardersByQuery(boarders, val)
+                    if (val.trim() && matches.length === 1) {
+                      setBoarderId(matches[0].id)
+                    }
+                  }}
+                  placeholder="নাম, বোর্ডার কোড, মোবাইল নম্বর বা ফ্ল্যাট লিখে খুঁজুন..."
+                  className="w-full pl-9 pr-9 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white text-xs placeholder:text-slate-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/40"
+                />
+                {boarderSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setBoarderSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
+                    title="সার্চ মুছুন"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {boarderSearch.trim() && filteredBoarders.length > 1 && filteredBoarders.length <= 6 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {filteredBoarders.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBoarderId(b.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors ${
+                        boarderId === b.id
+                          ? 'bg-primary-600/20 border-primary-500 text-primary-300 font-semibold'
+                          : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-primary-500/50 hover:text-white'
+                      }`}
+                    >
+                      {b.full_name} ({b.boarder_code})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Top Row: Boarder, Month & Collection Date */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-slate-900/60 border border-slate-800 rounded-xl">
             <div className="space-y-1.5 sm:col-span-1">
@@ -580,8 +650,18 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                 className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:border-primary-500 cursor-pointer"
                 required
               >
-                <option value="">বর্ডার নির্বাচন করুন...</option>
-                {boarders.map((b) => {
+                <option value="">
+                  {filteredBoarders.length === 0 ? 'কোনো বর্ডার পাওয়া যায়নি...' : 'বর্ডার নির্বাচন করুন...'}
+                </option>
+                {selectedBoarder && !filteredBoarders.some((b) => b.id === selectedBoarder.id) && (
+                  <option value={selectedBoarder.id}>
+                    {selectedBoarder.full_name} ({selectedBoarder.boarder_code}){' '}
+                    {(duesMap.get(selectedBoarder.id)?.outstanding_due || 0) > 0
+                      ? `— বকেয়া: ৳${(duesMap.get(selectedBoarder.id)?.outstanding_due || 0).toLocaleString('en-IN')}`
+                      : '— পরিশোধিত'}
+                  </option>
+                )}
+                {filteredBoarders.map((b) => {
                   const due = duesMap.get(b.id)?.outstanding_due || 0
                   return (
                     <option key={b.id} value={b.id}>
