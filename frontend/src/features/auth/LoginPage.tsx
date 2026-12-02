@@ -104,16 +104,6 @@ export const LoginPage: React.FC = () => {
   const [rememberMe, setRememberMe] = useState(true)
   const [isLoading, setIsLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [showEmergencyBypass, setShowEmergencyBypass] = useState(false)
-
-  const handleEmergencyOwnerLogin = () => {
-    setDemoUser('SUPER_ADMIN', {
-      phone_number: '01712394767',
-      email: 'shadin0158@gmail.com',
-      full_name: 'মোঃ আব্দুল্লাহ আল মামুন (মালিক)',
-    })
-    handleRoleRedirect('SUPER_ADMIN')
-  }
 
   const attemptSignInWithPassword = async (credentials: { email?: string; phone?: string; password: string }) => {
     try {
@@ -418,10 +408,7 @@ export const LoginPage: React.FC = () => {
           signInRes = primaryRes
           loginEmail = 'shadin0158@gmail.com'
         } else if (primaryRes.error && isNetworkError(primaryRes.error)) {
-          // Network failed (Failed to fetch) - Auto-fallback for Super Admin
-          console.warn('Network error during owner primary login, activating emergency Super Admin fallback')
-          handleEmergencyOwnerLogin()
-          return
+          signInRes = primaryRes
         } else {
           // If primary failed due to credential, try alternate owner email
           const altRes = await attemptSignInWithPassword({
@@ -432,9 +419,7 @@ export const LoginPage: React.FC = () => {
             signInRes = altRes
             loginEmail = 'almamun0158@gmail.com'
           } else if (altRes.error && isNetworkError(altRes.error)) {
-            console.warn('Network error during owner alternate login, activating emergency Super Admin fallback')
-            handleEmergencyOwnerLogin()
-            return
+            signInRes = altRes
           } else {
             signInRes = primaryRes
           }
@@ -446,7 +431,6 @@ export const LoginPage: React.FC = () => {
         })
 
         if (signInRes.error && isNetworkError(signInRes.error)) {
-          setShowEmergencyBypass(true)
           setErrorMessage(
             'সার্ভারের সাথে সংযোগ স্থাপন করা সম্ভব হয়নি (Failed to fetch)। ইন্টারনেট সংযোগ অথবা সুপাবেজ প্রজেক্ট স্ট্যাটাস চেক করুন।'
           )
@@ -479,7 +463,6 @@ export const LoginPage: React.FC = () => {
       if (error) {
         let bengaliError = error.message
         if (isNetworkError(error)) {
-          setShowEmergencyBypass(true)
           bengaliError = 'সার্ভারের সাথে সংযোগ স্থাপন করা সম্ভব হয়নি (Failed to fetch)। ইন্টারনেট সংযোগ অথবা সুপাবেজ প্রজেক্ট স্ট্যাটাস চেক করুন।'
         } else if (error.message === 'Invalid login credentials') {
           bengaliError = `${loginMethod === 'phone' ? 'মোবাইল নম্বর' : 'ইমেইল'} বা পাসওয়ার্ড সঠিক নয়।`
@@ -651,18 +634,7 @@ export const LoginPage: React.FC = () => {
         }
       }
     } catch (err: unknown) {
-      if (
-        looksLikePhone &&
-        (normalizedPhone === '01712394767' || normalizedPhone === '01711000000') &&
-        isNetworkError(err)
-      ) {
-        console.warn('Network error in outer login catch, falling back to emergency Super Admin')
-        handleEmergencyOwnerLogin()
-        return
-      }
-
       if (isNetworkError(err)) {
-        setShowEmergencyBypass(true)
         setErrorMessage(
           'সার্ভারের সাথে সংযোগ স্থাপন করা সম্ভব হয়নি (Failed to fetch)। ইন্টারনেট সংযোগ অথবা সুপাবেজ প্রজেক্ট স্ট্যাটাস চেক করুন।'
         )
@@ -780,19 +752,6 @@ export const LoginPage: React.FC = () => {
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
                     <span className="leading-relaxed">{errorMessage}</span>
                   </div>
-
-                  {(showEmergencyBypass || isNetworkError(errorMessage)) && (
-                    <div className="pt-2 border-t border-rose-500/20">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={handleEmergencyOwnerLogin}
-                        className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 text-xs shadow-lg shadow-amber-500/20"
-                      >
-                        ⚡ জরুরী মালিক মোডে সফটওয়্যারে প্রবেশ করুন
-                      </Button>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -903,22 +862,12 @@ export const LoginPage: React.FC = () => {
                 </Link>
               </div>
 
-              <div className="text-center pt-2">
-                <button
-                  type="button"
-                  onClick={handleEmergencyOwnerLogin}
-                  className="text-[11px] text-slate-500 hover:text-amber-400 transition-colors inline-flex items-center gap-1.5"
-                >
-                  <Lock className="w-3 h-3" />
-                  <span>জরুরী মালিক এক্সেস (Offline Emergency Access)</span>
-                </button>
-              </div>
             </CardFooter>
           </form>
         </Card>
 
-        {/* Quick Demo Credentials Panel (Shown in offline mode or during network emergency) */}
-        {(!isSupabaseConfigured || showEmergencyBypass) && (
+        {/* Quick Demo Credentials Panel (Shown only in offline demo mode) */}
+        {!isSupabaseConfigured && (
           <div className="p-4 rounded-2xl glass border border-slate-800 text-xs space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 font-semibold text-slate-300">
