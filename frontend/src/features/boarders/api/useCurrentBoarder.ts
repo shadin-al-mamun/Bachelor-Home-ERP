@@ -4,6 +4,34 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import { useMealBoardersList, type BoarderOption } from '@/features/meals/api/useMeals'
 import { isPhoneMatch } from '@/utils/phone'
 
+export interface FlatManagerContact {
+  id?: string
+  full_name: string | null
+  phone_number: string | null
+  role: string
+  is_active?: boolean | null
+}
+
+/**
+ * Picks the appropriate manager contact(s) assigned to a boarder's flat.
+ * Priority: active MANAGER(s) assigned to the flat > ADMIN > SUPER_ADMIN > other staff.
+ */
+export function pickFlatAssignedManagers(profiles: FlatManagerContact[]): FlatManagerContact[] {
+  const active = (profiles || []).filter((p) => p && p.is_active !== false && (p.full_name || p.phone_number))
+  if (active.length === 0) return []
+
+  const managers = active.filter((p) => p.role === 'MANAGER')
+  if (managers.length > 0) return managers
+
+  const admins = active.filter((p) => p.role === 'ADMIN')
+  if (admins.length > 0) return [admins[0]]
+
+  const superAdmins = active.filter((p) => p.role === 'SUPER_ADMIN')
+  if (superAdmins.length > 0) return [superAdmins[0]]
+
+  return [active[0]]
+}
+
 export function useCurrentBoarder() {
   const { profile } = useAuthStore()
   const isStaffRole = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN' || profile?.role === 'MANAGER'
@@ -51,7 +79,7 @@ export function useCurrentBoarder() {
       try {
         const { data } = await supabase
           .from('allocations')
-          .select('id, monthly_rent, security_deposit, status, start_date')
+          .select('id, monthly_rent, security_deposit, status, start_date, seat:seats(id, room:rooms(id, flat_id))')
           .eq('boarder_id', activeId!)
           .eq('status', 'ACTIVE')
           .maybeSingle()
@@ -78,7 +106,7 @@ export function useCurrentBoarder() {
       seat_name: seatData.seat_name || seatData.seat_code || 'সিট বরাদ্দ',
       seat_code: seatData.seat_code || '',
       room_name: seatData.room_name || '',
-      flat_id: matchedFromList?.flat_id || '',
+      flat_id: matchedFromList?.flat_id || (activeAlloc as any)?.seat?.room?.flat_id || '',
       flat_name: seatData.flat_name || '',
       building_name: seatData.building_name || '',
       admission_date: matchedFromList?.admission_date || activeAlloc?.start_date || '',

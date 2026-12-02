@@ -201,6 +201,7 @@ export function useUpdateUserRoleAndStatus() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users-management-list'] })
+      queryClient.invalidateQueries({ queryKey: ['manager-helpline'] })
     },
   })
 }
@@ -245,6 +246,7 @@ export function useUpdateUserFlatAssignments() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users-management-list'] })
+      queryClient.invalidateQueries({ queryKey: ['manager-helpline'] })
     },
   })
 }
@@ -387,6 +389,7 @@ export function useCreateStaffUser() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users-management-list'] })
+      queryClient.invalidateQueries({ queryKey: ['manager-helpline'] })
     },
   })
 }

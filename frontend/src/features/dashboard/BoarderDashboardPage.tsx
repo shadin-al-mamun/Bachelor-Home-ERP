@@ -40,7 +40,7 @@ import {
   useActiveMealRates,
 } from '@/features/meals/api/useMeals'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
-import { useCurrentBoarder } from '@/features/boarders/api/useCurrentBoarder'
+import { useCurrentBoarder, pickFlatAssignedManagers, type FlatManagerContact } from '@/features/boarders/api/useCurrentBoarder'
 import { getStoredReceipts, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
 import { ReceiptPrintView } from '@/features/billing/components/ReceiptPrintView'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
@@ -362,22 +362,49 @@ export const BoarderDashboardPage: React.FC = () => {
 
   const bengaliMonthName = dhakaNow.toLocaleDateString('bn-BD', { month: 'long' })
 
-  // 4. Dynamic Manager / Hostel Helpline Lookup from system profiles
-  const { data: managerContact } = useQuery({
-    queryKey: ['manager-helpline'],
-    enabled: isSupabaseConfigured,
+  // 4. Dynamic Manager / Hostel Helpline Lookup scoped strictly to this boarder's assigned flat
+  const boarderFlatId = currentBoarder?.flat_id || ''
+  const { data: assignedManagers = [] } = useQuery<FlatManagerContact[]>({
+    queryKey: ['manager-helpline', boarderFlatId, activeBoarderId],
+    enabled: isSupabaseConfigured && !isLoadingBoarder,
     queryFn: async () => {
-      const { data } = await supabase
+      // 4a. Check managers assigned specifically to this boarder's flat
+      if (boarderFlatId) {
+        const { data: assignments } = await supabase
+          .from('user_flat_assignments')
+          .select('user_id')
+          .eq('flat_id', boarderFlatId)
+
+        const assignedUserIds = Array.from(
+          new Set((assignments || []).map((a: any) => a.user_id).filter(Boolean))
+        )
+
+        if (assignedUserIds.length > 0) {
+          const { data: flatStaff } = await supabase
+            .from('profiles')
+            .select('id, full_name, phone_number, role, is_active')
+            .in('id', assignedUserIds)
+
+          const picked = pickFlatAssignedManagers((flatStaff || []) as FlatManagerContact[])
+          if (picked.length > 0) {
+            return picked
+          }
+        }
+      }
+
+      // 4b. Fallback if boarder has no flat or no flat-specific manager is assigned yet
+      const { data: fallbackStaff } = await supabase
         .from('profiles')
-        .select('full_name, phone_number, role')
-        .in('role', ['MANAGER', 'SUPER_ADMIN'])
-        .order('role', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      return data
+        .select('id, full_name, phone_number, role, is_active')
+        .in('role', ['MANAGER', 'ADMIN', 'SUPER_ADMIN'])
+        .neq('is_active', false)
+
+      const pickedFallback = pickFlatAssignedManagers((fallbackStaff || []) as FlatManagerContact[])
+      return pickedFallback.slice(0, 1)
     },
   })
 
+  const managerContact = assignedManagers[0] || null
   const helplineName = managerContact?.full_name || orgSettings?.org_name || branding?.orgName || 'হোস্টেল এডমিন'
   const helplinePhone =
     managerContact?.phone_number ||
@@ -1039,16 +1066,39 @@ export const BoarderDashboardPage: React.FC = () => {
           </div>
 
           <div className="space-y-3 text-xs">
-            {/* Dynamic Manager Helpline */}
-            <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 space-y-1">
+            {/* Dynamic Flat-Assigned Manager Helpline */}
+            <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 space-y-2">
               <span className="text-[10px] text-indigo-300 font-bold uppercase tracking-wider block">
                 জরুরি যোগাযোগ ও ম্যানেজার:
               </span>
-              <div className="font-bold text-white text-sm">{helplineName}</div>
-              <div className="flex items-center gap-1.5 text-indigo-300 font-mono text-xs pt-0.5">
-                <PhoneCall className="w-3.5 h-3.5" />
-                <span>{helplinePhone}</span>
-              </div>
+              {assignedManagers.length > 1 ? (
+                <div className="space-y-2">
+                  {assignedManagers.map((mgr, idx) => (
+                    <div
+                      key={mgr.id || idx}
+                      className={idx > 0 ? 'pt-2 border-t border-indigo-500/20' : ''}
+                    >
+                      <div className="font-bold text-white text-sm">{mgr.full_name}</div>
+                      {mgr.phone_number && (
+                        <div className="flex items-center gap-1.5 text-indigo-300 font-mono text-xs pt-0.5">
+                          <PhoneCall className="w-3.5 h-3.5" />
+                          <span>{mgr.phone_number}</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  <div className="font-bold text-white text-sm">{helplineName}</div>
+                  {helplinePhone && (
+                    <div className="flex items-center gap-1.5 text-indigo-300 font-mono text-xs pt-0.5">
+                      <PhoneCall className="w-3.5 h-3.5" />
+                      <span>{helplinePhone}</span>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
             {/* Hostel Notice Board */}
