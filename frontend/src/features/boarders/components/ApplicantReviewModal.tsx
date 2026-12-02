@@ -60,17 +60,18 @@ export const ApplicantReviewModal: React.FC<ApplicantReviewModalProps> = ({
       setRejectionReason('')
       setFeedbackMsg(null)
 
-      // 1. Resolve applicant photo from profiles avatar_url or storage bucket if not set
+      // 1. Resolve applicant photo strictly from their own profile/boarder/storage record
       setPhotoUrl(applicant.photo_url || null)
-      resolveApplicantPhotoUrl(applicant.id, applicant.photo_url)
+      resolveApplicantPhotoUrl(applicant.id, applicant.photo_url, applicant.user_id)
         .then((url) => {
           if (url) setPhotoUrl(url)
         })
         .catch(() => { })
 
-      // 2. Resolve applicant NID document
+      // 2. Resolve applicant NID document strictly for this applicant
+      setDocUrl(null)
       setIsLoadingDoc(true)
-      resolveApplicantNidDocument(applicant.id, applicant.phone_number, applicant.nid_document_url)
+      resolveApplicantNidDocument(applicant.id, applicant.phone_number, applicant.nid_document_url, applicant.user_id)
         .then((url) => setDocUrl(url || null))
         .catch(() => setDocUrl(null))
         .finally(() => setIsLoadingDoc(false))

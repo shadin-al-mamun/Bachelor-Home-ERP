@@ -1102,6 +1102,18 @@ export function useBoarders(filters?: BoarderFilters) {
           }
         })
 
+        // Map active profiles by id/email/phone to enrich directPending boarders with their OWN avatar_url
+        const profileById = new Map<string, any>()
+        const profileByEmail = new Map<string, any>()
+        const profileByPhone = new Map<string, any>()
+        applicantProfiles.forEach((p: any) => {
+          if (p.id) profileById.set(p.id, p)
+          const em = p.email ? p.email.toLowerCase().trim() : ''
+          if (em) profileByEmail.set(em, p)
+          const ph = cleanPhone(p.phone_number)
+          if (ph) profileByPhone.set(ph, p)
+        })
+
         // Filter out any boarders who already have an active seat allocation
         const pendingList: BoarderWithRelations[] = directPending
           .filter((b: any) => {
@@ -1112,12 +1124,23 @@ export function useBoarders(filters?: BoarderFilters) {
             if (bEmail && allocatedEmails.has(bEmail)) return false
             return true
           })
-          .map((b: any) => ({
-            ...b,
-            active_allocation: null,
-            charges: [],
-            allocation_history: [],
-          }))
+          .map((b: any) => {
+            const bEmail = b.email ? b.email.toLowerCase().trim() : ''
+            const bPhone = cleanPhone(b.phone_number)
+            const matchedProfile =
+              (b.user_id && profileById.get(b.user_id)) ||
+              profileById.get(b.id) ||
+              (bEmail && profileByEmail.get(bEmail)) ||
+              (bPhone && profileByPhone.get(bPhone)) ||
+              null
+            return {
+              ...b,
+              photo_url: b.photo_url || matchedProfile?.avatar_url || matchedProfile?.photo_url || undefined,
+              active_allocation: null,
+              charges: [],
+              allocation_history: [],
+            }
+          })
 
         // Track ALL known boarders (PENDING, REJECTED, ACTIVE, LEFT) so rejected/active/left
         // applicants are NEVER re-synthesized as phantom APP-xxxxxx pending cards from profiles.
@@ -1386,13 +1409,13 @@ export function useBoarders(filters?: BoarderFilters) {
             const pEmail = p.email ? p.email.toLowerCase().trim() : ''
             const pName = p.full_name ? p.full_name.trim().toLowerCase() : ''
 
-            // Check if profile belongs to an existing boarder in data
+            // Check if profile belongs to an existing boarder in data (match strictly by id/email/phone; only name if boarder has no user_id or phone)
             const matchingBoarder = (data || []).find((b: any) =>
               (b.user_id && b.user_id === p.id) ||
               (b.id && b.id === p.id) ||
               (pEmail && b.email && b.email.toLowerCase().trim() === pEmail) ||
               (pPhone && cleanPhone(b.phone_number) === pPhone) ||
-              (pName && b.full_name && b.full_name.trim().toLowerCase() === pName)
+              (!b.user_id && !cleanPhone(b.phone_number) && pName && b.full_name && b.full_name.trim().toLowerCase() === pName)
             )
 
             // Check if profile or its matching boarder already has an allocated seat in allocations
@@ -1836,8 +1859,26 @@ export function useBoarder(id?: string) {
         }
       }
 
+      // Enrich photo_url from this boarder's own profile.avatar_url if boarders.photo_url is null
+      let resolvedPhotoUrl = data.photo_url || null
+      if (!resolvedPhotoUrl && data.user_id) {
+        try {
+          const { data: profData } = await supabase
+            .from('profiles')
+            .select('avatar_url')
+            .eq('id', data.user_id)
+            .maybeSingle()
+          if (profData?.avatar_url) {
+            resolvedPhotoUrl = profData.avatar_url
+          }
+        } catch (e) {
+          console.warn('Could not fetch profile avatar_url in useBoarder:', e)
+        }
+      }
+
       return {
         ...data,
+        photo_url: resolvedPhotoUrl,
         active_allocation: activeAlloc,
         charges,
         total_billed: totalBilled,
@@ -1905,11 +1946,13 @@ export async function getDocumentSignedUrl(filePath: string): Promise<string> {
 }
 
 /**
- * Resolves an applicant's photo URL from profiles.avatar_url, boarders.photo_url, or avatars storage bucket.
+ * Resolves an applicant's photo URL strictly from their own profiles.avatar_url, boarders.photo_url,
+ * or their own file in the avatars storage bucket. Never falls back to another user's avatar.
  */
 export async function resolveApplicantPhotoUrl(
   applicantId: string,
-  existingPhotoUrl?: string | null
+  existingPhotoUrl?: string | null,
+  userId?: string | null
 ): Promise<string> {
   if (existingPhotoUrl && !existingPhotoUrl.includes('placeholder')) {
     return existingPhotoUrl
@@ -1920,21 +1963,26 @@ export async function resolveApplicantPhotoUrl(
   }
 
   try {
-    // 1. Check profiles table for avatar_url
-    const { data: p } = await supabase
-      .from('profiles')
-      .select('avatar_url')
-      .eq('id', applicantId)
-      .maybeSingle()
+    let resolvedUserId = userId || null
 
-    if (p?.avatar_url) {
-      return p.avatar_url
+    // 1. Check profiles table for avatar_url using known userId or applicantId
+    const candidateProfileIds = Array.from(new Set([resolvedUserId, applicantId].filter(Boolean) as string[]))
+    if (candidateProfileIds.length > 0) {
+      const { data: profs } = await supabase
+        .from('profiles')
+        .select('id, avatar_url')
+        .in('id', candidateProfileIds)
+
+      const withAvatar = profs?.find((p: any) => Boolean(p?.avatar_url))
+      if (withAvatar?.avatar_url) {
+        return withAvatar.avatar_url
+      }
     }
 
-    // 2. Check boarders table for photo_url
+    // 2. Check boarders table for photo_url (and discover user_id if not provided)
     const { data: b } = await supabase
       .from('boarders')
-      .select('photo_url')
+      .select('photo_url, user_id')
       .or(`id.eq.${applicantId},user_id.eq.${applicantId}`)
       .maybeSingle()
 
@@ -1942,15 +1990,47 @@ export async function resolveApplicantPhotoUrl(
       return b.photo_url
     }
 
-    // 3. Search avatars bucket
+    if (b?.user_id && b.user_id !== resolvedUserId) {
+      resolvedUserId = b.user_id
+      const { data: pByUserId } = await supabase
+        .from('profiles')
+        .select('avatar_url')
+        .eq('id', resolvedUserId)
+        .maybeSingle()
+
+      if (pByUserId?.avatar_url) {
+        return pByUserId.avatar_url
+      }
+    }
+
+    // 3. Search avatars bucket strictly for files belonging to this specific applicant/user
+    const userTag = resolvedUserId ? resolvedUserId.replace(/-/g, '').slice(0, 8) : ''
     const { data: files } = await supabase.storage
       .from('avatars')
-      .list('avatars', { limit: 20, sortBy: { column: 'created_at', order: 'desc' } })
+      .list('avatars', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
 
     if (files && files.length > 0) {
-      const match = files.find((f) => f.name.includes(applicantId)) || files[0]
+      const match = files.find(
+        (f) =>
+          (applicantId && f.name.includes(applicantId)) ||
+          (resolvedUserId && f.name.includes(resolvedUserId)) ||
+          (userTag && f.name.startsWith(`${userTag}_`))
+      )
       if (match) {
         const { data: pubData } = supabase.storage.from('avatars').getPublicUrl(`avatars/${match.name}`)
+        if (pubData?.publicUrl) return pubData.publicUrl
+      }
+    }
+
+    // Also check per-user subfolder (used by ProfileModal uploads: `${userId}/${timestamp}.${ext}`)
+    if (resolvedUserId) {
+      const { data: userFolderFiles } = await supabase.storage
+        .from('avatars')
+        .list(resolvedUserId, { limit: 10, sortBy: { column: 'created_at', order: 'desc' } })
+      if (userFolderFiles && userFolderFiles.length > 0 && userFolderFiles[0]?.name) {
+        const { data: pubData } = supabase.storage
+          .from('avatars')
+          .getPublicUrl(`${resolvedUserId}/${userFolderFiles[0].name}`)
         if (pubData?.publicUrl) return pubData.publicUrl
       }
     }
@@ -1958,16 +2038,18 @@ export async function resolveApplicantPhotoUrl(
     console.warn('Could not resolve applicant photo URL:', err)
   }
 
-  return existingPhotoUrl || ''
+  return ''
 }
 
 /**
- * Resolves an applicant's NID document URL from boarders table or directly from boarder-documents storage bucket.
+ * Resolves an applicant's NID document URL strictly from boarders table or matching files in boarder-documents.
+ * Never falls back to another boarder's document.
  */
 export async function resolveApplicantNidDocument(
   applicantId: string,
   applicantPhone?: string,
-  existingUrl?: string | null
+  existingUrl?: string | null,
+  userId?: string | null
 ): Promise<string> {
   if (existingUrl) {
     const signed = await getDocumentSignedUrl(existingUrl)
@@ -1979,10 +2061,12 @@ export async function resolveApplicantNidDocument(
   }
 
   try {
-    // 1. Check boarders table for nid_document_url
+    let resolvedUserId = userId || null
+
+    // 1. Check boarders table for nid_document_url (and user_id)
     const { data: bdr } = await supabase
       .from('boarders')
-      .select('nid_document_url')
+      .select('nid_document_url, user_id')
       .or(`id.eq.${applicantId},user_id.eq.${applicantId}`)
       .maybeSingle()
 
@@ -1991,20 +2075,27 @@ export async function resolveApplicantNidDocument(
       if (signed) return signed
     }
 
-    // 2. Search boarder-documents storage bucket
+    if (bdr?.user_id && !resolvedUserId) {
+      resolvedUserId = bdr.user_id
+    }
+
+    // 2. Search boarder-documents storage bucket strictly for this specific applicant/user
     const { data: files } = await supabase.storage
       .from('boarder-documents')
-      .list('', { limit: 50, sortBy: { column: 'created_at', order: 'desc' } })
+      .list('', { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
 
     if (files && files.length > 0) {
       const phoneDigits = applicantPhone ? applicantPhone.replace(/\D/g, '').slice(-8) : ''
-      const match =
-        files.find(
-          (f) =>
-            (applicantId && f.name.includes(applicantId)) ||
-            (phoneDigits && f.name.includes(phoneDigits)) ||
-            (applicantId && f.name.toLowerCase().includes(applicantId.slice(0, 8).toLowerCase()))
-        ) || files[0]
+      const userTag = resolvedUserId ? resolvedUserId.replace(/-/g, '').slice(0, 8) : ''
+      const applicantTag = applicantId ? applicantId.replace(/-/g, '').slice(0, 8) : ''
+      const match = files.find(
+        (f) =>
+          (applicantId && f.name.includes(applicantId)) ||
+          (resolvedUserId && f.name.includes(resolvedUserId)) ||
+          (userTag && userTag.length === 8 && f.name.includes(userTag)) ||
+          (applicantTag && applicantTag.length === 8 && f.name.includes(applicantTag)) ||
+          (phoneDigits && phoneDigits.length >= 8 && f.name.includes(phoneDigits))
+      )
 
       if (match) {
         const signed = await getDocumentSignedUrl(match.name)

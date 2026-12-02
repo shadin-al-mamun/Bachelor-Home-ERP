@@ -42,6 +42,11 @@ describe('boarderDocumentHandling.test.ts - NID & Profile Document URLs', () => 
     expect(await resolveApplicantPhotoUrl('app-1', photoUrl)).toBe(photoUrl)
   })
 
+  it('returns empty string when applicant has no photo or document instead of falling back to another boarder', async () => {
+    expect(await resolveApplicantPhotoUrl('app-missing', null, 'user-missing')).toBe('')
+    expect(await resolveApplicantNidDocument('app-missing', '01700000000', null, 'user-missing')).toBe('')
+  })
+
   it('resolves applicant nid document url when existing url is valid data url or http url', async () => {
     const docUrl = 'https://example.com/docs/nid_front.jpg'
     expect(await resolveApplicantNidDocument('app-1', '01700000000', docUrl)).toBe(docUrl)
