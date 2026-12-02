@@ -342,6 +342,7 @@ export const useBrandingStore = create<BrandingState>((set, get) => ({
           const { data: existing } = await supabase
             .from('organization_settings')
             .select('id')
+            .order('updated_at', { ascending: false })
             .limit(1)
             .maybeSingle()
 

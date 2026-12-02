@@ -749,14 +749,32 @@ export const useAccessControlStore = create<AccessControlState>((set, get) => ({
 
     if (isSupabaseConfigured) {
       try {
-        await supabase.from('organization_settings').upsert({
-          org_name: 'Bachelor Home',
+        const payload = {
           access_control_permissions: {
             ...rolePermissions,
             __user_overrides__: userPermissions,
           },
           updated_at: new Date().toISOString(),
-        })
+        }
+
+        const { data: existing } = await supabase
+          .from('organization_settings')
+          .select('id')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        if (existing?.id) {
+          await supabase
+            .from('organization_settings')
+            .update(payload)
+            .eq('id', existing.id)
+        } else {
+          await supabase.from('organization_settings').insert({
+            org_name: 'Bachelor Home',
+            ...payload,
+          })
+        }
       } catch {
         // Table or column might not exist, silently continue with localStorage
       }
@@ -797,6 +815,8 @@ export const useAccessControlStore = create<AccessControlState>((set, get) => ({
         const { data, error } = await supabase
           .from('organization_settings')
           .select('access_control_permissions')
+          .order('updated_at', { ascending: false })
+          .limit(1)
           .maybeSingle()
 
         if (!error && data?.access_control_permissions) {
