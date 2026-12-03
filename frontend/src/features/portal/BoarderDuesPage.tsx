@@ -282,7 +282,13 @@ export const BoarderDuesPage: React.FC = () => {
   }
 
   const isDepositAdjustment = (r: ExtendedReceipt) => {
-    if (r.payment_method === 'ADJUSTMENT') return true
+    if (
+      r.payment_method === 'ADJUSTMENT' &&
+      !r.remarks?.includes('[OPENING_DEPOSIT]') &&
+      !r.transaction_reference?.includes('[OPENING_DEPOSIT]')
+    ) {
+      return true
+    }
     if (r.remarks?.includes('[DEPOSIT_ADJUSTMENT]') || r.transaction_reference?.includes('[DEPOSIT_ADJUSTMENT]')) return true
     if (r.remarks?.includes('জামানত থেকে সমন্বয়') || r.transaction_reference?.includes('জামানত থেকে সমন্বয়')) return true
     return false

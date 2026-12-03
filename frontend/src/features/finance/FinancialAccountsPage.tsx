@@ -16,6 +16,7 @@ import {
 import {
   useFinancialAccounts,
   getVisibleFinancialAccounts,
+  isNonCashAccountReceipt,
 } from '@/features/billing/api/useReceipts'
 import {
   useUpdateFinancialAccountMutation,
@@ -236,9 +237,10 @@ export const FinancialAccountsPage: React.FC = () => {
       })
     })
 
-    // 1. Receipts (Bill Collection Credit)
+    // 1. Receipts (Bill Collection Credit — exclude non-cash offline opening deposits & deposit adjustments)
     receipts.forEach((r) => {
       if (r.is_void) return
+      if (isNonCashAccountReceipt(r)) return
       if (!visibleAccountIds.has(r.destination_account_id)) return
       list.push({
         id: `rc-${r.id}`,

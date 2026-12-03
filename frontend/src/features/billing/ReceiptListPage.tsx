@@ -3,6 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom'
 import {
   useReceipts,
   filterReceiptsBySearch,
+  isOpeningOrOfflineDepositReceipt,
   type ExtendedReceipt,
 } from './api/useReceipts'
 import { CollectReceiptModal } from './components/CollectReceiptModal'
@@ -12,7 +13,7 @@ import { Button } from '@/components/common/Button'
 import { Badge } from '@/components/common/Badge'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useAccessControlStore } from '@/app/store/useAccessControlStore'
-import { formatCurrencyBn, formatDateBn } from '@/utils/date'
+import { formatCurrencyBn, formatDateBn, getDhakaTodayStr } from '@/utils/date'
 import type { PaymentMethod } from '@/types/database'
 import {
   Receipt,
@@ -51,9 +52,15 @@ export const ReceiptListPage: React.FC = () => {
   const [voidReceipt, setVoidReceipt] = useState<ExtendedReceipt | null>(null)
 
   // Fetch all receipts for this view context (e.g. boarder or whole hostel)
-  const { data: allReceipts = [], isLoading, refetch, isFetching } = useReceipts({
+  const { data: rawReceipts = [], isLoading, refetch, isFetching } = useReceipts({
     boarderId: initialBoarderId,
   })
+
+  // Exclude offline pre-existing opening deposit migration markers from Official Money Receipts
+  const allReceipts = useMemo(
+    () => rawReceipts.filter((r) => !isOpeningOrOfflineDepositReceipt(r)),
+    [rawReceipts]
+  )
 
   // Calculations for overview metrics
   const validReceipts = allReceipts.filter((r) => !r.is_void)
@@ -61,7 +68,7 @@ export const ReceiptListPage: React.FC = () => {
   const totalCollected = validReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
   const totalVoided = voidReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
 
-  const todayStr = new Date().toISOString().slice(0, 10)
+  const todayStr = getDhakaTodayStr()
   const todayCollected = validReceipts
     .filter((r) => r.receipt_date.slice(0, 10) === todayStr)
     .reduce((sum, r) => sum + (Number(r.amount) || 0), 0)

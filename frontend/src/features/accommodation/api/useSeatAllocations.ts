@@ -369,7 +369,7 @@ export function useAllocateSeatMutation() {
                   received_by: authUser?.id || (await supabase.from('profiles').select('id').limit(1)).data?.[0]?.id,
                   destination_account_id: destinationAccountId,
                   amount: depositAmount,
-                  payment_method: 'CASH',
+                  payment_method: 'ADJUSTMENT',
                   transaction_reference: refTag,
                   receipt_date: collectionDate,
                   remarks: remarksText,

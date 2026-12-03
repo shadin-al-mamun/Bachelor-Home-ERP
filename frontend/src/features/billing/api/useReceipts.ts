@@ -294,6 +294,47 @@ export function filterReceiptsBySearch(
   })
 }
 
+export function isOpeningOrOfflineDepositReceipt(r: {
+  remarks?: string | null
+  transaction_reference?: string | null
+  items?: Array<{ description?: string | null }> | null
+}): boolean {
+  const remarks = r.remarks || ''
+  const ref = r.transaction_reference || ''
+  return (
+    remarks.includes('[OPENING_DEPOSIT]') ||
+    ref.includes('[OPENING_DEPOSIT]') ||
+    remarks.includes('[OFFLINE_DEPOSIT]') ||
+    ref.includes('[OFFLINE_DEPOSIT]') ||
+    remarks.includes('প্রারম্ভিক জামানত মাইগ্রেশন') ||
+    Boolean(
+      r.items?.some(
+        (it) =>
+          it.description?.includes('OPENING_DEPOSIT') ||
+          it.description?.includes('প্রারম্ভিক জামানত মাইগ্রেশন')
+      )
+    )
+  )
+}
+
+export function isNonCashAccountReceipt(r: {
+  payment_method?: string | null
+  remarks?: string | null
+  transaction_reference?: string | null
+  items?: Array<{ description?: string | null }> | null
+}): boolean {
+  if (isOpeningOrOfflineDepositReceipt(r)) return true
+  const remarks = r.remarks || ''
+  const ref = r.transaction_reference || ''
+  return (
+    r.payment_method === 'ADJUSTMENT' ||
+    remarks.includes('[DEPOSIT_ADJUSTMENT]') ||
+    ref.includes('[DEPOSIT_ADJUSTMENT]') ||
+    remarks.includes('জামানত থেকে সমন্বয়') ||
+    ref.includes('জামানত থেকে সমন্বয়')
+  )
+}
+
 export function useReceipts(filters?: ReceiptFilters) {
   const { profile, assignedFlats } = useAuthStore()
   const isManager = profile?.role === 'MANAGER'

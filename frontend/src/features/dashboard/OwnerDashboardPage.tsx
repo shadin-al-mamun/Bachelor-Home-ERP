@@ -35,6 +35,7 @@ import {
   useFinancialAccounts,
   useReceipts,
   getVisibleFinancialAccounts,
+  isNonCashAccountReceipt,
 } from '@/features/billing/api/useReceipts'
 import { useExpenses } from '@/features/expenses/api/useExpenses'
 import { useIncomes, useAccountTransfers } from '@/features/finance/api/useFinance'
@@ -134,9 +135,10 @@ export const OwnerDashboardPage: React.FC = () => {
       })
     })
 
-    // 1. Receipts (Bill Collection Credit)
+    // 1. Receipts (Bill Collection Credit — exclude non-cash offline opening deposits & deposit adjustments)
     receipts.forEach((r: any) => {
       if (r.is_void) return
+      if (isNonCashAccountReceipt(r)) return
       if (!visibleAccountIds.has(r.destination_account_id)) return
       list.push({
         accountId: r.destination_account_id,

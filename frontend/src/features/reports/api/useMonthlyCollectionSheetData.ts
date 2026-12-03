@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useBoarders, type BoarderWithRelations } from '@/features/boarders/api/useBoarders'
-import { useReceipts, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
+import { useReceipts, isNonCashAccountReceipt, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
 import { useFlats } from '@/features/accommodation/api/useAccommodation'
 import type { BoarderCharge } from '@/types/database'
 
@@ -433,6 +433,7 @@ export function useMonthlyCollectionSheetData(
       // Collect valid receipts for this month
       // ----------------------------------------------------------------------
       const monthReceipts = bReceipts.filter((r) => {
+        if (isNonCashAccountReceipt(r)) return false
         const rDate = (r.receipt_date || r.created_at || '').slice(0, 7)
         if (rDate === activeMonthPrefix) return true
         // Also check if any item or allocation is for this month
