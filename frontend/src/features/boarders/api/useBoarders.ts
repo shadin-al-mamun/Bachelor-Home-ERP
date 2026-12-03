@@ -97,12 +97,22 @@ export async function syncDepartureNoticeAllocations() {
           .update({ status: 'ENDED', updated_at: new Date().toISOString() })
           .eq('id', alloc.id)
 
-        // Mark boarder as LEFT if leaving_date < today
+        // Mark boarder as LEFT if leaving_date < today AND they have no other active allocation
         if (alloc.boarder_id) {
-          await supabase
-            .from('boarders')
-            .update({ status: 'LEFT', updated_at: new Date().toISOString() })
-            .eq('id', alloc.boarder_id)
+          const { data: boarderOpenAllocs } = await supabase
+            .from('allocations')
+            .select('id')
+            .eq('boarder_id', alloc.boarder_id)
+            .eq('status', 'ACTIVE')
+            .or(`end_date.is.null,end_date.gte.${today}`)
+            .limit(1)
+
+          if (!boarderOpenAllocs || boarderOpenAllocs.length === 0) {
+            await supabase
+              .from('boarders')
+              .update({ status: 'LEFT', updated_at: new Date().toISOString() })
+              .eq('id', alloc.boarder_id)
+          }
         }
 
         // Release seat to AVAILABLE if no other active allocation exists today
@@ -124,7 +134,7 @@ export async function syncDepartureNoticeAllocations() {
       }
     }
 
-    // 3. Find any boarders with leaving_date < today still marked ACTIVE
+    // 3. Find any boarders with leaving_date < today still marked ACTIVE (only expire if no active allocation remains)
     const { data: expiredBoarders } = await supabase
       .from('boarders')
       .select('id')
@@ -133,10 +143,25 @@ export async function syncDepartureNoticeAllocations() {
 
     if (expiredBoarders && expiredBoarders.length > 0) {
       for (const b of expiredBoarders) {
-        await supabase
-          .from('boarders')
-          .update({ status: 'LEFT', updated_at: new Date().toISOString() })
-          .eq('id', b.id)
+        const { data: openAllocs } = await supabase
+          .from('allocations')
+          .select('id')
+          .eq('boarder_id', b.id)
+          .eq('status', 'ACTIVE')
+          .or(`end_date.is.null,end_date.gte.${today}`)
+          .limit(1)
+
+        if (openAllocs && openAllocs.length > 0) {
+          await supabase
+            .from('boarders')
+            .update({ leaving_date: null, updated_at: new Date().toISOString() })
+            .eq('id', b.id)
+        } else {
+          await supabase
+            .from('boarders')
+            .update({ status: 'LEFT', updated_at: new Date().toISOString() })
+            .eq('id', b.id)
+        }
       }
     }
 

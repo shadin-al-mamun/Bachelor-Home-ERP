@@ -468,7 +468,6 @@ export const BoarderListPage: React.FC = () => {
             )}
 
             {!hasSeat &&
-              boarder.status !== 'LEFT' &&
               boarder.status !== 'REJECTED' &&
               !(boarder.status === 'PENDING' && (boarder.remarks?.includes('অনুমোদিত') || boarder.remarks?.includes('অনুমোদন'))) && (
               <Button
@@ -478,7 +477,7 @@ export const BoarderListPage: React.FC = () => {
                 className="border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 text-xs py-1"
               >
                 <BedDouble className="w-3 h-3 mr-1" />
-                সিট দিন
+                {boarder.status === 'LEFT' ? 'পুনরায় সিট দিন' : 'সিট দিন'}
               </Button>
             )}
           </div>

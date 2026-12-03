@@ -118,14 +118,14 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
     )
   }, [allBoarders, preSelectedBoarderId])
 
-  // Eligible boarders: Either active boarder without a seat, or pending applicant awaiting allocation
+  // Eligible boarders: Active boarder without seat, pending applicant, or departed (LEFT) boarder returning to hostel
   const eligibleBoarders = useMemo(() => {
     return allBoarders
       .filter(
         (b) =>
           b.id === preSelectedBoarderId ||
           b.user_id === preSelectedBoarderId ||
-          (b.status === 'ACTIVE' && !b.active_allocation) ||
+          ((b.status === 'ACTIVE' || b.status === 'LEFT') && !b.active_allocation) ||
           b.status === 'PENDING'
       )
       .sort((a, b) => {
@@ -511,11 +511,14 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
                   <option value="">বর্ডার নির্বাচন করুন...</option>
                   {displayedBoarders.map((b) => {
                     const isApproved = b.remarks?.includes('অনুমোদিত') || b.remarks?.includes('অনুমোদন')
-                    const statusTag = isApproved
-                      ? '🌟 অনুমোদিত (সিট অপেক্ষমান)'
-                      : b.status === 'PENDING'
-                      ? '⏳ অপেক্ষমান আবেদন'
-                      : '✅ সক্রিয় বোর্ডার'
+                    const statusTag =
+                      b.status === 'LEFT'
+                        ? '🔄 প্রস্থানকৃত (পুনঃভর্তি)'
+                        : isApproved
+                        ? '🌟 অনুমোদিত (সিট অপেক্ষমান)'
+                        : b.status === 'PENDING'
+                        ? '⏳ অপেক্ষমান আবেদন'
+                        : '✅ সক্রিয় বোর্ডার'
                     return (
                       <option key={b.id} value={b.id}>
                         {b.full_name} ({b.boarder_code}) — {statusTag} — {b.phone_number}

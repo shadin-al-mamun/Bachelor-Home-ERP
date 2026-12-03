@@ -291,11 +291,12 @@ export function useAllocateSeatMutation() {
           .update({ status: 'OCCUPIED', updated_at: new Date().toISOString() })
           .eq('id', params.seatId)
 
-        // Ensure boarder status is ACTIVE and remarks are cleared
+        // Ensure boarder status is ACTIVE, clear any previous leaving_date, and set remarks
         await supabase
           .from('boarders')
           .update({
             status: 'ACTIVE',
+            leaving_date: null,
             remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
             admission_date: params.startDate || getDhakaTodayStr(),
             updated_at: new Date().toISOString(),
@@ -307,6 +308,7 @@ export function useAllocateSeatMutation() {
             .from('profiles')
             .update({
               role: 'BOARDER',
+              is_active: true,
               remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
               updated_at: new Date().toISOString(),
             })
@@ -314,6 +316,29 @@ export function useAllocateSeatMutation() {
         }
 
         newAllocationId = directAlloc.id
+      } else {
+        // RPC succeeded: also ensure any past leaving_date from an earlier checkout is cleared
+        await supabase
+          .from('boarders')
+          .update({
+            status: 'ACTIVE',
+            leaving_date: null,
+            admission_date: params.startDate || getDhakaTodayStr(),
+            remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', effectiveBoarderId)
+
+        if (profileRow?.id) {
+          await supabase
+            .from('profiles')
+            .update({
+              role: 'BOARDER',
+              is_active: true,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', profileRow.id)
+        }
       }
 
       // 3. If this is an existing boarder whose security deposit was already paid offline,
@@ -412,6 +437,8 @@ export function useAllocateSeatMutation() {
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['owner_dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-seat-status'] })
+      queryClient.invalidateQueries({ queryKey: ['meal-boarders-list'] })
     },
   })
 }
@@ -597,6 +624,12 @@ export function useCancelAllocationMutation() {
 
       // 2. Try RPC fn_cancel_allocation first
       if (isValidUuid(allocId)) {
+        const { data: preAlloc } = await supabase
+          .from('allocations')
+          .select('boarder_id')
+          .eq('id', allocId)
+          .maybeSingle()
+
         const { data, error } = await supabase.rpc('fn_cancel_allocation', {
           p_allocation_id: allocId,
           p_end_date: params.endDate,
@@ -605,6 +638,30 @@ export function useCancelAllocationMutation() {
         })
 
         if (!error) {
+          // Guard: If boarder still has another ACTIVE allocation (e.g. an older seat was closed after re-allocation),
+          // keep boarder ACTIVE with leaving_date = null!
+          if (preAlloc?.boarder_id) {
+            const today = getDhakaTodayStr()
+            const { data: remainingActive } = await supabase
+              .from('allocations')
+              .select('id')
+              .eq('boarder_id', preAlloc.boarder_id)
+              .eq('status', 'ACTIVE')
+              .or(`end_date.is.null,end_date.gte.${today}`)
+              .limit(1)
+
+            if (remainingActive && remainingActive.length > 0) {
+              await supabase
+                .from('boarders')
+                .update({
+                  status: 'ACTIVE',
+                  leaving_date: null,
+                  remarks: 'সিট বরাদ্দ সম্পন্ন',
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', preAlloc.boarder_id)
+            }
+          }
           return { success: true, result: data }
         }
 
@@ -646,18 +703,38 @@ export function useCancelAllocationMutation() {
           boarderIdToUpdate = aRows?.[0]?.boarder_id || null
         }
 
-        // Update boarder: if future, keep status 'ACTIVE' with leaving_date
+        // Update boarder: only mark LEFT if no other open ACTIVE allocation remains
         if (boarderIdToUpdate) {
           try {
-            await supabase
-              .from('boarders')
-              .update({
-                status: isFuture ? 'ACTIVE' : 'LEFT',
-                leaving_date: params.endDate,
-                remarks: params.reason,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', boarderIdToUpdate)
+            const { data: remainingActive } = await supabase
+              .from('allocations')
+              .select('id')
+              .eq('boarder_id', boarderIdToUpdate)
+              .eq('status', 'ACTIVE')
+              .or(`end_date.is.null,end_date.gte.${today}`)
+              .limit(1)
+
+            if (remainingActive && remainingActive.length > 0) {
+              await supabase
+                .from('boarders')
+                .update({
+                  status: 'ACTIVE',
+                  leaving_date: null,
+                  remarks: 'সিট বরাদ্দ সম্পন্ন',
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', boarderIdToUpdate)
+            } else {
+              await supabase
+                .from('boarders')
+                .update({
+                  status: isFuture ? 'ACTIVE' : 'LEFT',
+                  leaving_date: params.endDate,
+                  remarks: params.reason,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', boarderIdToUpdate)
+            }
           } catch (bUpdateErr) {
             console.warn('Fallback boarder status update warning:', bUpdateErr)
           }
