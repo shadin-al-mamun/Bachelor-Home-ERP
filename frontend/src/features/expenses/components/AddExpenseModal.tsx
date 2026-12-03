@@ -16,7 +16,10 @@ import {
   Layers,
   Store,
   Lock,
+  Trash2,
+  ListPlus,
 } from 'lucide-react'
+import { convertBengaliDigits } from '@/utils/phone'
 import { ManageCategoriesModal } from '@/features/finance/components/ManageCategoriesModal'
 import {
   useExpenseCategories,
@@ -40,6 +43,53 @@ function getSavedDraft() {
     if (raw) return JSON.parse(raw)
   } catch {}
   return null
+}
+
+export interface ExpenseLineItem {
+  id: string
+  title: string
+  amount: string
+}
+
+export function createEmptyExpenseLineItem(index = 1): ExpenseLineItem {
+  return {
+    id: `item-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+    title: '',
+    amount: '',
+  }
+}
+
+export function parseExpenseItemAmount(raw: string): number {
+  const normalized = convertBengaliDigits((raw || '').trim())
+  const val = parseFloat(normalized)
+  return Number.isFinite(val) && val > 0 ? val : 0
+}
+
+export function calculateExpenseItemsTotal(items: ExpenseLineItem[]): number {
+  const sum = items.reduce((acc, item) => acc + parseExpenseItemAmount(item.amount), 0)
+  return Math.round(sum * 100) / 100
+}
+
+export function buildExpenseDescription(items: ExpenseLineItem[], extraNote: string): string {
+  const itemParts = items
+    .map((item, idx) => {
+      const title = item.title.trim()
+      const amt = parseExpenseItemAmount(item.amount)
+      if (!title && amt <= 0) return ''
+      if (title && amt > 0) return `${title}: ৳${amt.toLocaleString('en-IN')}`
+      if (title) return title
+      return `আইটেম ${idx + 1}: ৳${amt.toLocaleString('en-IN')}`
+    })
+    .filter(Boolean)
+
+  const trimmedNote = extraNote.trim()
+  if (itemParts.length > 0 && trimmedNote) {
+    return `${itemParts.join(', ')} — ${trimmedNote}`
+  }
+  if (itemParts.length > 0) {
+    return itemParts.join(', ')
+  }
+  return trimmedNote
 }
 
 interface AddExpenseModalProps {
@@ -105,6 +155,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [flatId, setFlatId] = useState<string>(savedDraft?.flatId || '')
   const [vendorName, setVendorName] = useState<string>(savedDraft?.vendorName || '')
   const [description, setDescription] = useState<string>(savedDraft?.description || '')
+  const [lineItems, setLineItems] = useState<ExpenseLineItem[]>(() => {
+    if (Array.isArray(savedDraft?.lineItems) && savedDraft.lineItems.length > 0) {
+      return savedDraft.lineItems
+    }
+    return [createEmptyExpenseLineItem(1)]
+  })
 
   // Voucher File & Preview State
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -128,6 +184,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       flatId,
       vendorName,
       description,
+      lineItems,
     }
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
@@ -143,6 +200,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     flatId,
     vendorName,
     description,
+    lineItems,
   ])
 
   const clearDraft = () => {
@@ -150,6 +208,13 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       localStorage.removeItem(DRAFT_KEY)
       localStorage.removeItem(MODAL_OPEN_KEY)
     } catch {}
+  }
+
+  const resetFormFields = () => {
+    setAmount('')
+    setVendorName('')
+    setDescription('')
+    setLineItems([createEmptyExpenseLineItem(1)])
   }
 
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -356,8 +421,27 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   }
 
   const selectedAccount = accounts.find((a) => a.id === sourceAccountId)
-  const parsedAmount = parseFloat(amount) || 0
+  const itemsTotal = useMemo(() => calculateExpenseItemsTotal(lineItems), [lineItems])
+  const hasItemAmounts = itemsTotal > 0
+  const hasItemTitles = lineItems.some((it) => Boolean(it.title.trim()))
+  const effectiveAmount = hasItemAmounts ? itemsTotal : (parseFloat(amount) || 0)
+  const parsedAmount = effectiveAmount
   const remainingBalance = selectedAccount ? selectedAccount.current_balance - parsedAmount : 0
+
+  const handleAddLineItem = () => {
+    setLineItems((prev) => [...prev, createEmptyExpenseLineItem(prev.length + 1)])
+  }
+
+  const handleUpdateLineItem = (id: string, field: 'title' | 'amount', val: string) => {
+    setLineItems((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: val } : it)))
+  }
+
+  const handleRemoveLineItem = (id: string) => {
+    setLineItems((prev) => {
+      if (prev.length <= 1) return prev
+      return prev.filter((it) => it.id !== id)
+    })
+  }
 
   const selectedFlat = flats.find((f: any) => f.id === flatId)
 
@@ -370,7 +454,15 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       return
     }
 
-    if (!amount || parsedAmount <= 0) {
+    const unnamedAmountRow = lineItems.find(
+      (it) => parseExpenseItemAmount(it.amount) > 0 && !it.title.trim()
+    )
+    if (unnamedAmountRow && !description.trim()) {
+      setErrorMsg('অনুগ্রহ করে প্রতিটি টাকার অংকের পাশে খরচের বিবরণ লিখুন।')
+      return
+    }
+
+    if (parsedAmount <= 0) {
       setErrorMsg('সঠিক ব্যয়ের পরিমাণ (টাকা) প্রদান করুন।')
       return
     }
@@ -395,7 +487,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       return
     }
 
-    if (!description.trim()) {
+    const finalDescription = buildExpenseDescription(lineItems, description)
+    if (!finalDescription) {
       setErrorMsg('খরচের সুনির্দিষ্ট বিবরণ উল্লেখ করুন।')
       return
     }
@@ -411,13 +504,14 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         expenseDate,
         billingMonth: selectedScope === 'FLAT_MISC' ? `${billingMonth}-01` : null,
         vendorName: vendorName.trim() || null,
-        description: description.trim(),
+        description: finalDescription,
         voucherFile: selectedFile,
       }
 
       const res = await recordMutation.mutateAsync(payload)
       setSuccessInfo({ voucherNo: res.expense_voucher_no || res.voucher_number || 'EXP-CREATED' })
       clearDraft()
+      resetFormFields()
 
       setTimeout(() => {
         setSuccessInfo(null)
@@ -627,12 +721,95 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             </div>
           )}
 
+          {/* Itemized Expense Breakdown (Highlighted Spot: Multiple Items & Auto Total) */}
+          <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                  <ListPlus className="w-4 h-4 text-emerald-400" />
+                  <span>খরচের আইটেম ও টাকার বিবরণ</span>
+                </label>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  চাল, ডাল, মাছ ইত্যাদি আলাদা লিখলে স্বয়ংক্রিয়ভাবে মোট টাকা হিসাব হবে
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddLineItem}
+                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition-all"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>যোগ করুন</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {lineItems.map((item, idx) => (
+                <div key={item.id} className="flex items-center gap-2">
+                  <span className="w-6 text-center text-[11px] font-mono text-slate-500 shrink-0">
+                    {idx + 1}.
+                  </span>
+                  <input
+                    type="text"
+                    value={item.title}
+                    onChange={(e) => handleUpdateLineItem(item.id, 'title', e.target.value)}
+                    placeholder="বিবরণ (যেমন: চাল, ডাল, মাছ)"
+                    aria-label={`আইটেম বিবরণ ${idx + 1}`}
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-500 transition-all"
+                  />
+                  <div className="relative w-32 sm:w-36 shrink-0">
+                    <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 text-xs font-bold">
+                      ৳
+                    </span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={item.amount}
+                      onChange={(e) => handleUpdateLineItem(item.id, 'amount', e.target.value)}
+                      placeholder="টাকা"
+                      aria-label={`আইটেম টাকা ${idx + 1}`}
+                      className="w-full pl-6 pr-2.5 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white font-mono text-xs font-semibold focus:outline-none focus:border-emerald-500 transition-all placeholder-slate-500"
+                    />
+                  </div>
+                  {lineItems.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveLineItem(item.id)}
+                      title="সারি মুছুন"
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs">
+              <span className="text-slate-400">
+                মোট আইটেম: <strong className="text-slate-200">{lineItems.length} টি</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-slate-400">এ ভাউচারের মোট টাকা:</span>
+                <span className="font-mono font-extrabold text-sm text-emerald-400">
+                  ৳{effectiveAmount.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+          </div>
+
           {/* Amount & Source Account */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Amount */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
                 <span>মোট ব্যয়ের পরিমাণ (BDT) <span className="text-rose-400">*</span></span>
+                {hasItemAmounts && (
+                  <span className="text-[10px] text-emerald-400 font-medium">
+                    আইটেম থেকে স্বয়ংক্রিয়
+                  </span>
+                )}
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 font-bold">
@@ -642,11 +819,14 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   type="number"
                   step="0.01"
                   min="1"
-                  value={amount}
+                  value={hasItemAmounts ? String(itemsTotal) : amount}
                   onChange={(e) => setAmount(e.target.value)}
+                  readOnly={hasItemAmounts}
                   placeholder="০.০০"
                   required
-                  className="w-full pl-8 pr-4 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500 transition-all placeholder-slate-600"
+                  className={`w-full pl-8 pr-4 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500 transition-all placeholder-slate-600 ${
+                    hasItemAmounts ? 'text-emerald-300 border-emerald-500/40 cursor-not-allowed' : ''
+                  }`}
                 />
               </div>
             </div>
@@ -726,15 +906,19 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
           {/* Description */}
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">
-              খরচের বিস্তারিত বিবরণ <span className="text-rose-400">*</span>
+            <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+              <span>
+                {hasItemTitles ? 'অতিরিক্ত বিবরণ / নোট' : 'খরচের বিস্তারিত বিবরণ'}{' '}
+                {!hasItemTitles && <span className="text-rose-400">*</span>}
+              </span>
+              {hasItemTitles && <span className="text-[10px] text-slate-500">ঐচ্ছিক</span>}
             </label>
             <textarea
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="উদাঃ মেস মিলের জন্য চাল ২ বস্তা ও তেল ১০ লিটার ক্রয়..."
-              required
+              required={!hasItemTitles}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-indigo-500 transition-all resize-none"
             />
           </div>

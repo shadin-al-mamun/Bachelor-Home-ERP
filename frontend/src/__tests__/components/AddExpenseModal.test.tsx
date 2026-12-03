@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AddExpenseModal } from '@/features/expenses/components/AddExpenseModal'
+import { AddExpenseModal, calculateExpenseItemsTotal, buildExpenseDescription } from '@/features/expenses/components/AddExpenseModal'
+
+const mockMutateAsync = vi.fn().mockResolvedValue({ expense_voucher_no: 'EXP-999001' })
 
 const mockAccounts = [
   {
@@ -34,7 +36,7 @@ vi.mock('@/features/expenses/api/useExpenses', () => ({
   useExpenseAccounts: () => ({ data: mockAccounts }),
   useExpenseFlats: () => ({ data: mockFlats }),
   useRecordExpenseMutation: () => ({
-    mutateAsync: vi.fn(),
+    mutateAsync: mockMutateAsync,
     isPending: false,
   }),
   useCreateExpenseCategoryMutation: () => ({
@@ -160,5 +162,51 @@ describe('AddExpenseModal - Voucher Attachment without Page Reload or Exit', () 
     })
 
     expect(handleClose).not.toHaveBeenCalled()
+  })
+
+  it('defaults to 1 itemized row, adds rows via যোগ করুন, auto-calculates total, and submits itemized payload', async () => {
+    mockMutateAsync.mockClear()
+    localStorage.clear()
+    renderComponent(vi.fn())
+
+    expect(screen.getByLabelText('আইটেম বিবরণ 1')).toBeInTheDocument()
+    expect(screen.queryByLabelText('আইটেম বিবরণ 2')).not.toBeInTheDocument()
+
+    // Click "যোগ করুন" twice for 3 items: চাল, ডাল, মাছ
+    const addBtn = screen.getByRole('button', { name: /যোগ করুন/i })
+    fireEvent.click(addBtn)
+    fireEvent.click(addBtn)
+
+    fireEvent.change(screen.getByLabelText('আইটেম বিবরণ 1'), { target: { value: 'চাল' } })
+    fireEvent.change(screen.getByLabelText('আইটেম টাকা 1'), { target: { value: '1200' } })
+
+    fireEvent.change(screen.getByLabelText('আইটেম বিবরণ 2'), { target: { value: 'ডাল' } })
+    fireEvent.change(screen.getByLabelText('আইটেম টাকা 2'), { target: { value: '300' } })
+
+    fireEvent.change(screen.getByLabelText('আইটেম বিবরণ 3'), { target: { value: 'মাছ' } })
+    fireEvent.change(screen.getByLabelText('আইটেম টাকা 3'), { target: { value: '500' } })
+
+    expect(screen.getByText('৳2,000')).toBeInTheDocument()
+    expect(screen.getByText('আইটেম থেকে স্বয়ংক্রিয়')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /খরচ এন্ট্রি সম্পন্ন করুন/i }))
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amount: 2000,
+          description: 'চাল: ৳1,200, ডাল: ৳300, মাছ: ৳500',
+        })
+      )
+    })
+  })
+
+  it('pure helpers calculateExpenseItemsTotal and buildExpenseDescription handle multi-items and Bengali numerals', () => {
+    const items = [
+      { id: '1', title: 'চাল', amount: '১৫০০' },
+      { id: '2', title: 'ডাল', amount: '350.5' },
+    ]
+    expect(calculateExpenseItemsTotal(items)).toBe(1850.5)
+    expect(buildExpenseDescription(items, 'সকাল বাজার')).toBe('চাল: ৳1,500, ডাল: ৳350.5 — সকাল বাজার')
   })
 })
