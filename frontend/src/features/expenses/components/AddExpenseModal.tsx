@@ -59,6 +59,14 @@ export function createEmptyExpenseLineItem(index = 1): ExpenseLineItem {
   }
 }
 
+export function sanitizeDecimalAmountInput(raw: string): string {
+  const ascii = convertBengaliDigits(raw || '')
+  const filtered = ascii.replace(/[^0-9.]/g, '')
+  const dotIdx = filtered.indexOf('.')
+  if (dotIdx === -1) return filtered
+  return filtered.slice(0, dotIdx + 1) + filtered.slice(dotIdx + 1).replace(/\./g, '')
+}
+
 export function parseExpenseItemAmount(raw: string): number {
   const normalized = convertBengaliDigits((raw || '').trim())
   const val = parseFloat(normalized)
@@ -425,7 +433,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const selectedAccount = accounts.find((a) => a.id === sourceAccountId)
   const hasItemAmounts = itemsTotal > 0
   const hasItemTitles = lineItems.some((it) => Boolean(it.title.trim()))
-  const effectiveAmount = hasItemAmounts ? itemsTotal : (parseFloat(amount) || 0)
+  const effectiveAmount = hasItemAmounts ? itemsTotal : (parseFloat(convertBengaliDigits(amount)) || 0)
   const parsedAmount = effectiveAmount
   const remainingBalance = selectedAccount ? selectedAccount.current_balance - parsedAmount : 0
 
@@ -434,7 +442,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   }
 
   const handleUpdateLineItem = (id: string, field: 'title' | 'amount', val: string) => {
-    setLineItems((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: val } : it)))
+    const nextVal = field === 'amount' ? sanitizeDecimalAmountInput(val) : val
+    setLineItems((prev) => prev.map((it) => (it.id === id ? { ...it, [field]: nextVal } : it)))
   }
 
   const handleRemoveLineItem = (id: string) => {
@@ -763,9 +772,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                       ৳
                     </span>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
                       value={item.amount}
                       onChange={(e) => handleUpdateLineItem(item.id, 'amount', e.target.value)}
                       placeholder="টাকা"
@@ -817,13 +825,13 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   ৳
                 </div>
                 <input
-                  type="number"
-                  step="0.01"
-                  min="1"
+                  type="text"
+                  inputMode="decimal"
                   value={hasItemAmounts ? String(itemsTotal) : amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(sanitizeDecimalAmountInput(e.target.value))}
                   readOnly={hasItemAmounts}
                   placeholder="০.০০"
+                  aria-label="মোট ব্যয়ের পরিমাণ"
                   required
                   className={`w-full pl-8 pr-4 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white font-mono text-sm font-semibold focus:outline-none focus:border-indigo-500 transition-all placeholder-slate-600 ${
                     hasItemAmounts ? 'text-emerald-300 border-emerald-500/40 cursor-not-allowed' : ''

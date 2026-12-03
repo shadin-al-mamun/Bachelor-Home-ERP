@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AddExpenseModal, calculateExpenseItemsTotal, buildExpenseDescription } from '@/features/expenses/components/AddExpenseModal'
+import {
+  AddExpenseModal,
+  calculateExpenseItemsTotal,
+  buildExpenseDescription,
+  sanitizeDecimalAmountInput,
+} from '@/features/expenses/components/AddExpenseModal'
 
 const mockMutateAsync = vi.fn().mockResolvedValue({ expense_voucher_no: 'EXP-999001' })
 
@@ -224,5 +229,35 @@ describe('AddExpenseModal - Voucher Attachment without Page Reload or Exit', () 
     ]
     expect(calculateExpenseItemsTotal(items)).toBe(1850.5)
     expect(buildExpenseDescription(items, 'সকাল বাজার')).toBe('চাল: ৳1,500, ডাল: ৳350.5 — সকাল বাজার')
+  })
+
+  it('allows typing Bengali digits directly in itemized and total amount inputs without switching keyboard', async () => {
+    mockMutateAsync.mockClear()
+    localStorage.clear()
+    renderComponent(vi.fn())
+
+    expect(sanitizeDecimalAmountInput('১২৫০.৫০abc..২')).toBe('1250.502')
+
+    const itemAmountInput = screen.getByLabelText('আইটেম টাকা 1') as HTMLInputElement
+    expect(itemAmountInput.type).toBe('text')
+    expect(itemAmountInput.inputMode).toBe('decimal')
+
+    fireEvent.change(screen.getByLabelText('আইটেম বিবরণ 1'), { target: { value: 'মাছ' } })
+    fireEvent.change(itemAmountInput, { target: { value: '১২৫০.৫' } })
+
+    expect(itemAmountInput.value).toBe('1250.5')
+    const totalInput = screen.getByLabelText('মোট ব্যয়ের পরিমাণ') as HTMLInputElement
+    expect(totalInput.value).toBe('1250.5')
+
+    fireEvent.click(screen.getByRole('button', { name: /খরচ এন্ট্রি সম্পন্ন করুন/i }))
+
+    await waitFor(() => {
+      expect(mockMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amount: 1250.5,
+          description: 'মাছ: ৳1,250.5',
+        })
+      )
+    })
   })
 })
