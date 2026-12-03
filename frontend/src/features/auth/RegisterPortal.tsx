@@ -30,6 +30,7 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { createBoarderApplication } from '@/features/boarders/api/useBoarders'
 import { compressProfilePhoto, compressVoucherImage } from '@/utils/imageCompression'
+import { normalizePhoneNumber } from '@/utils/phone'
 
 export const RegisterPortal: React.FC = () => {
   const navigate = useNavigate()
@@ -202,6 +203,10 @@ export const RegisterPortal: React.FC = () => {
     setIsLoading(true)
     setErrorMessage(null)
 
+    const cleanPhoneNumber = normalizePhoneNumber(phoneNumber) || phoneNumber.trim()
+    const cleanGuardianPhone = normalizePhoneNumber(guardianPhone) || guardianPhone.trim()
+    const cleanEmergencyPhone = normalizePhoneNumber(emergencyContactPhone) || emergencyContactPhone.trim()
+
     try {
       let createdUserId: string | undefined = undefined
 
@@ -213,7 +218,7 @@ export const RegisterPortal: React.FC = () => {
           options: {
             data: {
               full_name: fullName,
-              phone_number: phoneNumber,
+              phone_number: cleanPhoneNumber,
               role: 'APPLICANT',
             },
           },
@@ -235,7 +240,7 @@ export const RegisterPortal: React.FC = () => {
         try {
           await supabase.rpc('confirm_user_account', {
             p_email: email,
-            p_phone: phoneNumber,
+            p_phone: cleanPhoneNumber,
           })
         } catch {
           // ignore
@@ -293,11 +298,11 @@ export const RegisterPortal: React.FC = () => {
       const createdBoarder = await createBoarderApplication({
         user_id: createdUserId,
         full_name: fullName,
-        phone_number: phoneNumber,
+        phone_number: cleanPhoneNumber,
         email,
         photo_url: finalPhotoUrl,
         guardian_name: guardianName,
-        guardian_phone: guardianPhone,
+        guardian_phone: cleanGuardianPhone,
         guardian_relation: guardianRelation,
         present_address: presentAddress,
         permanent_address: permanentAddress,
@@ -319,7 +324,7 @@ export const RegisterPortal: React.FC = () => {
         passport_number: passportNumber,
         emergency_contact_name: emergencyContactName || guardianName || fatherName,
         emergency_contact_relation: emergencyContactRelation || 'পিতা',
-        emergency_contact_phone: emergencyContactPhone || guardianPhone,
+        emergency_contact_phone: cleanEmergencyPhone || cleanGuardianPhone,
         emergency_contact_address: emergencyContactAddress || permanentAddress || presentAddress,
       })
 

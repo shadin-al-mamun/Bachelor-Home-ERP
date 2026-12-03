@@ -17,24 +17,8 @@ import { Button, Input, Card, CardHeader, CardTitle, CardDescription, CardConten
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { getStoredBoarders } from '@/features/boarders/api/useBoarders'
+import { convertBengaliDigits, normalizePhoneNumber, toBengaliDigits } from '@/utils/phone'
 import type { UserRole } from '@/types/database'
-
-function convertBengaliDigits(val: string): string {
-  const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
-  return val.replace(/[০-৯]/g, (d) => String(bn.indexOf(d)))
-}
-
-function normalizePhoneNumber(raw: string): string {
-  const converted = convertBengaliDigits(raw.trim())
-  const cleaned = converted.replace(/[^\d+]/g, '')
-  if (cleaned.startsWith('+880')) {
-    return '0' + cleaned.slice(4)
-  }
-  if (cleaned.startsWith('880')) {
-    return '0' + cleaned.slice(3)
-  }
-  return cleaned
-}
 
 function isPhoneNumber(val: string): boolean {
   const converted = convertBengaliDigits(val.trim())
@@ -258,7 +242,16 @@ export const LoginPage: React.FC = () => {
 
       if (looksLikePhone) {
         let resolvedEmail: string | null = null
+        let hadConnectionOrTimeoutError = false
         const last10 = normalizedPhone.length >= 10 ? normalizedPhone.slice(-10) : normalizedPhone
+        const bnPhone = toBengaliDigits(normalizedPhone)
+        const bnLast10 = toBengaliDigits(last10)
+
+        const withTimeout = <T,>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> =>
+          Promise.race([
+            Promise.resolve(promise),
+            new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${label} timeout`)), ms)),
+          ])
 
         // Strategy 1: Known core accounts mapping (Instant Zero-Lag resolution for Owner & Admins)
         if (KNOWN_PHONE_ACCOUNT_MAP[normalizedPhone]) {
@@ -277,63 +270,65 @@ export const LoginPage: React.FC = () => {
           }
         }
 
-        // Strategy 3: Check ultra-secure RPC function (bypasses RLS safely via SECURITY DEFINER)
+        // Strategy 3, 4 & 5: Run SECURITY DEFINER RPC, profiles, and boarders lookups in parallel with generous 12s mobile timeout
         if (!resolvedEmail) {
-          try {
-            const rpcPromise = supabase.rpc('find_user_email_by_phone', {
-              p_phone: normalizedPhone,
-            })
-            const timeoutPromise = new Promise<any>((_, reject) =>
-              setTimeout(() => reject(new Error('RPC timeout')), 2000)
-            )
-            const { data: rpcRows, error: rpcErr } = await Promise.race([rpcPromise, timeoutPromise])
+          const [rpcSettled, profilesSettled, boardersSettled] = await Promise.allSettled([
+            withTimeout(
+              supabase.rpc('find_user_email_by_phone', { p_phone: normalizedPhone }),
+              12000,
+              'RPC'
+            ),
+            withTimeout(
+              supabase
+                .from('profiles')
+                .select('email, role, id')
+                .or(
+                  `phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%,phone_number.eq.${bnPhone},phone_number.ilike.%${bnLast10}%`
+                )
+                .limit(1),
+              12000,
+              'Profiles'
+            ),
+            withTimeout(
+              supabase
+                .from('boarders')
+                .select('email, user_id')
+                .or(
+                  `phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%,phone_number.eq.${bnPhone},phone_number.ilike.%${bnLast10}%`
+                )
+                .limit(1),
+              12000,
+              'Boarders'
+            ),
+          ])
+
+          if (rpcSettled.status === 'fulfilled') {
+            const { data: rpcRows, error: rpcErr } = rpcSettled.value as any
             if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length > 0 && rpcRows[0]?.email) {
               resolvedEmail = rpcRows[0].email
+            } else if (rpcErr && isNetworkError(rpcErr)) {
+              hadConnectionOrTimeoutError = true
             }
-          } catch {
-            // RPC may not yet be applied or timed out
+          } else if (isNetworkError(rpcSettled.reason)) {
+            hadConnectionOrTimeoutError = true
           }
-        }
 
-        // Strategy 4: Query public.profiles with phone variations
-        if (!resolvedEmail) {
-          try {
-            const pPromise = supabase
-              .from('profiles')
-              .select('email, role, id')
-              .or(`phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%`)
-              .limit(1)
-            const timeoutPromise = new Promise<any>((_, reject) =>
-              setTimeout(() => reject(new Error('Profiles timeout')), 2000)
-            )
-            const { data: profiles, error: pErr } = await Promise.race([pPromise, timeoutPromise])
-
-            if (!pErr && profiles && profiles.length > 0 && profiles[0]?.email) {
+          if (!resolvedEmail && profilesSettled.status === 'fulfilled') {
+            const { data: profiles, error: pErr } = profilesSettled.value as any
+            if (!pErr && Array.isArray(profiles) && profiles.length > 0 && profiles[0]?.email) {
               resolvedEmail = profiles[0].email
+            } else if (pErr && isNetworkError(pErr)) {
+              hadConnectionOrTimeoutError = true
             }
-          } catch {
-            // ignore
+          } else if (!resolvedEmail && profilesSettled.status === 'rejected' && isNetworkError(profilesSettled.reason)) {
+            hadConnectionOrTimeoutError = true
           }
-        }
 
-        // Strategy 5: Check public.boarders table
-        if (!resolvedEmail) {
-          try {
-            const bPromise = supabase
-              .from('boarders')
-              .select('email, user_id')
-              .or(`phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone},phone_number.ilike.%${last10}%`)
-              .limit(1)
-            const timeoutPromise = new Promise<any>((_, reject) =>
-              setTimeout(() => reject(new Error('Boarders timeout')), 2000)
-            )
-            const { data: boarders, error: bErr } = await Promise.race([bPromise, timeoutPromise])
-
-            if (!bErr && boarders && boarders.length > 0 && boarders[0]?.email) {
+          if (!resolvedEmail && boardersSettled.status === 'fulfilled') {
+            const { data: boarders, error: bErr } = boardersSettled.value as any
+            if (!bErr && Array.isArray(boarders) && boarders.length > 0 && boarders[0]?.email) {
               resolvedEmail = boarders[0].email
             }
-          } catch {
-            // ignore
           }
         }
 
@@ -342,46 +337,54 @@ export const LoginPage: React.FC = () => {
         } else {
           // Strategy 6: Try direct Supabase phone sign in if Phone Auth provider is configured
           try {
-            const phoneAuthPromise = supabase.auth.signInWithPassword({
-              phone: normalizedPhone.startsWith('+') ? normalizedPhone : `+88${normalizedPhone}`,
-              password,
-            })
-            const timeoutPromise = new Promise<any>((_, reject) =>
-              setTimeout(() => reject(new Error('Phone auth timeout')), 3000)
+            const { data: phoneAuthData, error: phoneError } = await withTimeout(
+              supabase.auth.signInWithPassword({
+                phone: normalizedPhone.startsWith('+') ? normalizedPhone : `+88${normalizedPhone}`,
+                password,
+              }),
+              10000,
+              'Phone auth'
             )
-            const { data: phoneAuthData, error: phoneError } = await Promise.race([phoneAuthPromise, timeoutPromise])
 
             if (!phoneError && phoneAuthData?.user) {
               earlySignInRes = { data: phoneAuthData, error: null }
+            } else if (phoneError && isNetworkError(phoneError)) {
+              hadConnectionOrTimeoutError = true
             }
-          } catch {
-            // ignore
+          } catch (err) {
+            if (isNetworkError(err)) hadConnectionOrTimeoutError = true
           }
 
           // Strategy 7: Try default generated ERP email (phone@bachelorhome.erp)
           if (!earlySignInRes) {
             try {
               const fallbackErpEmail = `${normalizedPhone}@bachelorhome.erp`
-              const erpAuthPromise = supabase.auth.signInWithPassword({
-                email: fallbackErpEmail,
-                password,
-              })
-              const timeoutPromise = new Promise<any>((_, reject) =>
-                setTimeout(() => reject(new Error('ERP auth timeout')), 3000)
+              const { data: erpAuthData, error: erpAuthErr } = await withTimeout(
+                supabase.auth.signInWithPassword({
+                  email: fallbackErpEmail,
+                  password,
+                }),
+                10000,
+                'ERP auth'
               )
-              const { data: erpAuthData, error: erpAuthErr } = await Promise.race([erpAuthPromise, timeoutPromise])
 
               if (!erpAuthErr && erpAuthData?.user) {
                 earlySignInRes = { data: erpAuthData, error: null }
                 loginEmail = fallbackErpEmail
+              } else if (erpAuthErr && isNetworkError(erpAuthErr)) {
+                hadConnectionOrTimeoutError = true
               }
-            } catch {
-              // ignore
+            } catch (err) {
+              if (isNetworkError(err)) hadConnectionOrTimeoutError = true
             }
           }
 
           if (!earlySignInRes) {
-            setErrorMessage('এই মোবাইল নম্বরের সাথে নিবন্ধিত কোনো অ্যাকাউন্ট পাওয়া যায়নি।')
+            setErrorMessage(
+              hadConnectionOrTimeoutError
+                ? 'সার্ভারের সাথে সংযোগ স্থাপন করতে সময় বেশি লাগছে বা নেটওয়ার্ক সমস্যা হয়েছে। অনুগ্রহ করে ইন্টারনেট সংযোগ চেক করে আবার চেষ্টা করুন (অথবা ইমেইল ট্যাব দিয়ে প্রবেশ করুন)।'
+                : 'এই মোবাইল নম্বরের সাথে নিবন্ধিত কোনো অ্যাকাউন্ট পাওয়া যায়নি।'
+            )
             setIsLoading(false)
             return
           }

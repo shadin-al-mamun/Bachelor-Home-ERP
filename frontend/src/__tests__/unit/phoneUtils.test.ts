@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   convertBengaliDigits,
+  toBengaliDigits,
   normalizePhoneNumber,
   getCorePhoneDigits,
   isPhoneMatch,
@@ -11,6 +12,10 @@ describe('phoneUtils.test.ts - Bengali Digits & Phone Normalization', () => {
     expect(convertBengaliDigits('০১৭১২৩৪৫৬৭৮')).toBe('01712345678')
     expect(convertBengaliDigits('০১৬৮৩৮৭৭৫২৫')).toBe('01683877525')
     expect(convertBengaliDigits('১২৩৪৫৬৭৮৯০')).toBe('1234567890')
+  })
+
+  it('converts English digits to Bengali numerals accurately', () => {
+    expect(toBengaliDigits('01518978025')).toBe('০১৫১৮৯৭৮০২৫')
   })
 
   it('normalizes Bangladeshi phone numbers across different prefixes', () => {

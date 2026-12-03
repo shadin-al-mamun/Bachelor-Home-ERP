@@ -8,6 +8,11 @@ export function convertBengaliDigits(val: string): string {
   return (val || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)))
 }
 
+export function toBengaliDigits(val: string): string {
+  const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
+  return (val || '').replace(/\d/g, (d) => bn[Number(d)] ?? d)
+}
+
 export function normalizePhoneNumber(raw: string): string {
   if (!raw) return ''
   const converted = convertBengaliDigits(raw.trim())
