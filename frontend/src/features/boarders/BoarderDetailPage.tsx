@@ -28,9 +28,11 @@ import {
   Receipt,
   SlidersHorizontal,
   Megaphone,
+  KeyRound,
 } from 'lucide-react'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
+import { AdminResetPasswordModal } from '@/features/governance/components/AdminResetPasswordModal'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { isMealManagerRole } from '@/features/meals/api/useMeals'
 
@@ -58,6 +60,7 @@ export const BoarderDetailPage: React.FC = () => {
   const [isMealControlOpen, setIsMealControlOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isSendNoticeOpen, setIsSendNoticeOpen] = useState(false)
+  const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false)
 
   useEffect(() => {
     if (boarder?.nid_document_url) {
@@ -205,6 +208,17 @@ export const BoarderDetailPage: React.FC = () => {
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5" />
                 প্রোফাইল সম্পাদন (Edit)
+              </Button>
+            )}
+            {profile?.role === 'SUPER_ADMIN' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsResetPasswordOpen(true)}
+                className="border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 text-xs shadow-sm"
+              >
+                <KeyRound className="w-3.5 h-3.5 mr-1.5" />
+                পাসওয়ার্ড রিসেট
               </Button>
             )}
             {(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN' || profile?.role === 'MANAGER' || !profile?.role) && (
@@ -759,6 +773,19 @@ export const BoarderDetailPage: React.FC = () => {
         onClose={() => setIsSendNoticeOpen(false)}
         initialBoarderId={boarder.id}
         initialBoarderName={boarder.full_name}
+      />
+
+      {/* Super Admin Password Reset Modal */}
+      <AdminResetPasswordModal
+        isOpen={isResetPasswordOpen}
+        onClose={() => setIsResetPasswordOpen(false)}
+        target={{
+          userId: boarder.user_id,
+          fullName: boarder.full_name,
+          email: boarder.email,
+          phoneNumber: boarder.phone_number,
+          subtitle: boarder.boarder_code,
+        }}
       />
     </div>
   )

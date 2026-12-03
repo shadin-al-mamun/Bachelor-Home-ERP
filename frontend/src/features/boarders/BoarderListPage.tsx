@@ -28,10 +28,15 @@ import {
   ChevronDown,
   ChevronUp,
   UserX,
+  KeyRound,
 } from 'lucide-react'
 import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
+import { useAuthStore } from '@/app/store/useAuthStore'
+import { AdminResetPasswordModal, type ResetPasswordTarget } from '@/features/governance/components/AdminResetPasswordModal'
 
 export const BoarderListPage: React.FC = () => {
+  const { profile: currentUser } = useAuthStore()
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN'
   const [selectedStatus, setSelectedStatus] = useState<BoarderStatus | 'ALL'>('ACTIVE')
   const [selectedFlat, setSelectedFlat] = useState<string>('ALL')
   const [viewMode, setViewMode] = useState<'flat' | 'table'>('flat')
@@ -42,6 +47,7 @@ export const BoarderListPage: React.FC = () => {
   const [allocatingBoarderId, setAllocatingBoarderId] = useState<string | null>(null)
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState(false)
   const [noticeTargetBoarder, setNoticeTargetBoarder] = useState<{ id: string; name: string } | null>(null)
+  const [resetPasswordTarget, setResetPasswordTarget] = useState<ResetPasswordTarget | null>(null)
   const [unallocatedPage, setUnallocatedPage] = useState(1)
   const UNALLOCATED_PER_PAGE = 15
 
@@ -445,6 +451,25 @@ export const BoarderListPage: React.FC = () => {
                 >
                   <Megaphone className="w-3.5 h-3.5" />
                 </Button>
+                {isSuperAdmin && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setResetPasswordTarget({
+                        userId: boarder.user_id,
+                        fullName: boarder.full_name,
+                        email: boarder.email,
+                        phoneNumber: boarder.phone_number,
+                        subtitle: boarder.boarder_code,
+                      })
+                    }
+                    className="text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 text-xs py-1 px-2"
+                    title="বর্ডারের পাসওয়ার্ড রিসেট / নতুন পাসওয়ার্ড সেট করুন"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -969,6 +994,13 @@ export const BoarderListPage: React.FC = () => {
         }}
         initialBoarderId={noticeTargetBoarder?.id}
         initialBoarderName={noticeTargetBoarder?.name}
+      />
+
+      {/* Super Admin Password Reset Modal */}
+      <AdminResetPasswordModal
+        isOpen={Boolean(resetPasswordTarget)}
+        onClose={() => setResetPasswordTarget(null)}
+        target={resetPasswordTarget}
       />
     </div>
   )

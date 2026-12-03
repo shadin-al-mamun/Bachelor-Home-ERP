@@ -20,6 +20,7 @@ import {
 } from './api/useUserManagement'
 import { FlatAssignmentModal } from './components/FlatAssignmentModal'
 import { CreateStaffModal } from './components/CreateStaffModal'
+import { AdminResetPasswordModal, type ResetPasswordTarget } from './components/AdminResetPasswordModal'
 import { ProfileModal } from '../../components/profile/ProfileModal'
 import { useAuthStore } from '../../app/store/useAuthStore'
 import { useAccessControlStore } from '../../app/store/useAccessControlStore'
@@ -51,6 +52,7 @@ export const UserManagementPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('ALL')
   const [selectedUserForFlats, setSelectedUserForFlats] = useState<UserManagementItem | null>(null)
   const [photoTargetUser, setPhotoTargetUser] = useState<UserManagementItem | null>(null)
+  const [resetPasswordTarget, setResetPasswordTarget] = useState<ResetPasswordTarget | null>(null)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
 
   const { data: rawUsers = [], isLoading, isError } = useUsersList(searchQuery)
@@ -417,6 +419,28 @@ export const UserManagementPage: React.FC = () => {
                       {/* Actions */}
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {currentUser?.role === 'SUPER_ADMIN' && u.id !== currentUser.id && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setResetPasswordTarget({
+                                  userId: u.id,
+                                  fullName: u.full_name,
+                                  email: u.email,
+                                  phoneNumber: u.phone_number,
+                                  subtitle: roleConfig?.label || u.role,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold
+                                bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40
+                                transition-colors cursor-pointer"
+                              title="নতুন পাসওয়ার্ড সেট বা রিসেট করুন"
+                            >
+                              <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                              <span>পাসওয়ার্ড</span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => setPhotoTargetUser(u)}
@@ -473,6 +497,13 @@ export const UserManagementPage: React.FC = () => {
       <CreateStaffModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
+      />
+
+      {/* 7. Admin Password Reset Modal */}
+      <AdminResetPasswordModal
+        isOpen={Boolean(resetPasswordTarget)}
+        onClose={() => setResetPasswordTarget(null)}
+        target={resetPasswordTarget}
       />
     </div>
   )

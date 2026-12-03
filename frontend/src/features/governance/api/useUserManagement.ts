@@ -447,3 +447,78 @@ export function useUpdateAvatarMutation() {
   })
 }
 
+export interface AdminResetPasswordParams {
+  userId?: string | null
+  email?: string | null
+  phoneNumber?: string | null
+  newPassword: string
+}
+
+export interface AdminResetPasswordResult {
+  success: boolean
+  user_id?: string | null
+  email?: string | null
+}
+
+export function validateAdminResetPasswordInput(params: AdminResetPasswordParams): string {
+  const cleanPassword = (params.newPassword || '').trim()
+  if (cleanPassword.length < 6) {
+    throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।')
+  }
+  if (cleanPassword.length > 128) {
+    throw new Error('পাসওয়ার্ড ১২৮ অক্ষরের বেশি হতে পারবে না।')
+  }
+  if (!params.userId && !params.email?.trim() && !params.phoneNumber?.trim()) {
+    throw new Error('ইউজারের আইডি, ইমেইল অথবা মোবাইল নম্বর পাওয়া যায়নি।')
+  }
+  return cleanPassword
+}
+
+export function useAdminResetUserPassword() {
+  const currentUser = useAuthStore((s) => s.profile)
+
+  return useMutation({
+    mutationFn: async (params: AdminResetPasswordParams): Promise<AdminResetPasswordResult> => {
+      if (currentUser?.role !== 'SUPER_ADMIN') {
+        throw new Error('অনুমতি নেই: শুধুমাত্র সুপার অ্যাডমিন (SUPER_ADMIN) পাসওয়ার্ড রিসেট করতে পারবেন।')
+      }
+
+      const cleanPassword = validateAdminResetPasswordInput(params)
+
+      if (!isSupabaseConfigured) {
+        return {
+          success: true,
+          user_id: params.userId || 'mock-user',
+          email: params.email || null,
+        }
+      }
+
+      const { data, error } = await supabase.rpc('admin_reset_user_password', {
+        p_target_user_id: params.userId || null,
+        p_target_email: params.email?.trim() || null,
+        p_target_phone: params.phoneNumber?.trim() || null,
+        p_new_password: cleanPassword,
+      })
+
+      if (error) {
+        if (
+          error.message.includes('Could not find the function') ||
+          error.message.includes('schema cache')
+        ) {
+          throw new Error(
+            'ডাটাবেজে পাসওয়ার্ড রিসেট ফাংশন (admin_reset_user_password) এখনও প্রয়োগ করা হয়নি।'
+          )
+        }
+        throw new Error(error.message || 'পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে।')
+      }
+
+      return {
+        success: true,
+        user_id: data?.user_id || params.userId || null,
+        email: data?.email || params.email || null,
+      }
+    },
+  })
+}
+
+
