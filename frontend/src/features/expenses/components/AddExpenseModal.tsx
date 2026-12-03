@@ -356,6 +356,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     }
   }, [selectedScope, flats, flatId])
 
+  const itemsTotal = useMemo(() => calculateExpenseItemsTotal(lineItems), [lineItems])
+
   if (!isOpen) return null
 
   // Handle file processing with automatic client-side compression
@@ -421,7 +423,6 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   }
 
   const selectedAccount = accounts.find((a) => a.id === sourceAccountId)
-  const itemsTotal = useMemo(() => calculateExpenseItemsTotal(lineItems), [lineItems])
   const hasItemAmounts = itemsTotal > 0
   const hasItemTitles = lineItems.some((it) => Boolean(it.title.trim()))
   const effectiveAmount = hasItemAmounts ? itemsTotal : (parseFloat(amount) || 0)

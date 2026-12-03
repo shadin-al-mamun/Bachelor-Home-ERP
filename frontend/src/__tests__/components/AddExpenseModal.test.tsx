@@ -201,6 +201,22 @@ describe('AddExpenseModal - Voucher Attachment without Page Reload or Exit', () 
     })
   })
 
+  it('toggles from closed (isOpen=false) to open (isOpen=true) without hook-order errors', () => {
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <AddExpenseModal isOpen={false} onClose={vi.fn()} />
+      </QueryClientProvider>
+    )
+    expect(screen.queryByText('খরচ ভাউচার এন্ট্রি (Simplified Expense Entry)')).not.toBeInTheDocument()
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <AddExpenseModal isOpen={true} onClose={vi.fn()} />
+      </QueryClientProvider>
+    )
+    expect(screen.getByText('খরচ ভাউচার এন্ট্রি (Simplified Expense Entry)')).toBeInTheDocument()
+  })
+
   it('pure helpers calculateExpenseItemsTotal and buildExpenseDescription handle multi-items and Bengali numerals', () => {
     const items = [
       { id: '1', title: 'চাল', amount: '১৫০০' },
