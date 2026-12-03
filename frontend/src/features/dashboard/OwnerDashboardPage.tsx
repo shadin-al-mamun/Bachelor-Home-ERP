@@ -26,6 +26,9 @@ import { Link } from 'react-router-dom'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useOwnerDashboard } from './api/useOwnerDashboard'
 import BackupHealthWidget from './components/BackupHealthWidget'
+import PendingExpensesApprovalCard, {
+  canViewPendingExpenseApprovalCard,
+} from './components/PendingExpensesApprovalCard'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 import { useBoarders, type BoarderWithRelations } from '@/features/boarders/api/useBoarders'
 import ApplicantReviewModal from '@/features/boarders/components/ApplicantReviewModal'
@@ -50,6 +53,7 @@ export const OwnerDashboardPage: React.FC = () => {
     profile?.role === 'SUPER_ADMIN' ||
     profile?.role === 'ADMIN' ||
     profile?.role === 'AUDITOR'
+  const canReviewPendingExpenses = canViewPendingExpenseApprovalCard(profile?.role)
 
   // Dedicated Financial Month Filter (Controls Rent Revenue & NOI cards)
   const currentDhakaMonthStr = () => {
@@ -105,6 +109,10 @@ export const OwnerDashboardPage: React.FC = () => {
   const { data: accounts = [], refetch: refetchAccounts } = useFinancialAccounts()
   const { data: receipts = [] } = useReceipts({ status: 'VALID' })
   const { data: expenses = [] } = useExpenses({ status: 'APPROVED' })
+  const {
+    data: pendingExpenses = [],
+    refetch: refetchPendingExpenses,
+  } = useExpenses({ status: 'PENDING' }, { enabled: canReviewPendingExpenses })
   const { data: incomes = [] } = useIncomes()
   const { data: transfers = [] } = useAccountTransfers()
   const { data: usersList = [] } = useUsersList()
@@ -358,6 +366,9 @@ export const OwnerDashboardPage: React.FC = () => {
                 refetch()
                 refetchAccounts()
                 refetchPendingBoarders()
+                if (canReviewPendingExpenses) {
+                  refetchPendingExpenses()
+                }
               }}
               disabled={isRefetching}
               className="p-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition-colors"
@@ -512,6 +523,19 @@ export const OwnerDashboardPage: React.FC = () => {
           </div>
         </div>
       ) : null}
+
+      {/* Pending Expense Vouchers Approval Section (SUPER_ADMIN & ADMIN only) */}
+      {canReviewPendingExpenses && (
+        <PendingExpensesApprovalCard
+          userRole={profile?.role}
+          expenses={pendingExpenses}
+          onReviewed={() => {
+            refetchPendingExpenses()
+            refetchAccounts()
+            refetch()
+          }}
+        />
+      )}
 
       {/* 5 Master Executive KPI Cards */}
       {isLoading || !kpis ? (

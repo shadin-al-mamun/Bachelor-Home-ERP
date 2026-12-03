@@ -474,12 +474,13 @@ async function mergeSalaryExpenses(
   return merged
 }
 
-export function useExpenses(filters?: ExpenseFilters) {
+export function useExpenses(filters?: ExpenseFilters, options?: { enabled?: boolean }) {
   const { profile, assignedFlats, assignedBuildings } = useAuthStore()
   const isManager = profile?.role === 'MANAGER'
 
   return useQuery({
     queryKey: ['expenses', filters, isManager, profile?.id, assignedFlats, assignedBuildings],
+    enabled: options?.enabled ?? true,
     queryFn: async (): Promise<ExtendedExpense[]> => {
       if (!isSupabaseConfigured) {
         const localAccMap = new Map<string, string>()
@@ -1073,6 +1074,7 @@ export function useReviewExpenseMutation() {
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
     },
   })
 }
