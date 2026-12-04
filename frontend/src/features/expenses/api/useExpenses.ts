@@ -5,6 +5,7 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import type {
   Expense,
   ExpenseCategory,
+  ExpenseScope,
   FinancialAccount,
   ApprovalStatus,
   Flat,
@@ -1215,5 +1216,105 @@ export function useApplyFlatChargesMutation() {
     },
   })
 }
+
+export interface SuperAdminUpdateExpenseInput {
+  expenseId: string
+  amount: number
+  categoryId: string
+  sourceAccountId: string
+  expenseScope?: ExpenseScope
+  flatId?: string | null
+  buildingId?: string | null
+  expenseDate: string
+  vendorName?: string | null
+  description: string
+}
+
+export function validateSuperAdminExpenseUpdate(input: SuperAdminUpdateExpenseInput): void {
+  if (!input.expenseId) throw new Error('ভাউচার আইডি পাওয়া যায়নি।')
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('ব্যয়ের পরিমাণ অবশ্যই ০ টাকার বেশি হতে হবে।')
+  }
+  if (!input.categoryId) throw new Error('ব্যয়ের খাত নির্বাচন করুন।')
+  if (!input.sourceAccountId) throw new Error('পরিশোধের অ্যাকাউন্ট নির্বাচন করুন।')
+  if (input.expenseScope === 'FLAT_MISC' && !input.flatId) {
+    throw new Error('ফ্ল্যাটওয়ারী বিবিধ খরচের জন্য ফ্ল্যাট নির্বাচন করা আবশ্যক।')
+  }
+  if (!input.description || !input.description.trim()) {
+    throw new Error('খরচের বিস্তারিত বিবরণ লিখুন।')
+  }
+}
+
+export function useSuperAdminUpdateExpenseMutation() {
+  const queryClient = useQueryClient()
+  const { profile } = useAuthStore()
+
+  return useMutation({
+    mutationFn: async (input: SuperAdminUpdateExpenseInput) => {
+      if (profile?.role !== 'SUPER_ADMIN') {
+        throw new Error('অনুমতি নেই: শুধুমাত্র সুপার অ্যাডমিন খরচের ভাউচার সংশোধন করতে পারবেন।')
+      }
+      validateSuperAdminExpenseUpdate(input)
+
+      if (!isSupabaseConfigured) {
+        const categories = getStoredExpenseCategories()
+        const cat = categories.find((c) => c.id === input.categoryId)
+        const acc = MOCK_ACCOUNTS.find((a) => a.id === input.sourceAccountId)
+        const flat = MOCK_FLATS.find((f) => f.id === input.flatId)
+
+        MOCK_EXPENSES = MOCK_EXPENSES.map((e) => {
+          if (e.id !== input.expenseId) return e
+          return {
+            ...e,
+            amount: input.amount,
+            category_id: input.categoryId,
+            category_name: cat?.name || e.category_name,
+            source_account_id: input.sourceAccountId,
+            source_account_name: acc?.account_name || e.source_account_name,
+            expense_scope: input.expenseScope || e.expense_scope,
+            flat_id: input.expenseScope === 'FLAT_MISC' ? input.flatId || null : null,
+            flat_name: input.expenseScope === 'FLAT_MISC' ? flat?.name : undefined,
+            expense_date: input.expenseDate,
+            vendor_name: input.vendorName || null,
+            description: input.description.trim(),
+            updated_at: new Date().toISOString(),
+          }
+        })
+        return { success: true }
+      }
+
+      const { data, error } = await supabase.rpc('fn_super_admin_update_expense', {
+        p_expense_id: input.expenseId,
+        p_amount: input.amount,
+        p_category_id: input.categoryId,
+        p_source_account_id: input.sourceAccountId,
+        p_expense_scope: input.expenseScope || null,
+        p_flat_id: input.expenseScope === 'FLAT_MISC' ? input.flatId || null : null,
+        p_building_id: input.expenseScope === 'FLAT_MISC' ? input.buildingId || null : null,
+        p_expense_date: input.expenseDate,
+        p_vendor_name: input.vendorName?.trim() || null,
+        p_description: input.description.trim(),
+      })
+
+      if (error) {
+        if (error.message?.includes('Could not find the function') || error.message?.includes('schema cache')) {
+          throw new Error('ডাটাবেজে ভাউচার সংশোধন ফাংশন (fn_super_admin_update_expense) এখনও প্রয়োগ করা হয়নি।')
+        }
+        throw new Error(error.message || 'খরচের ভাউচার সংশোধন করতে ব্যর্থ হয়েছে।')
+      }
+      return data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenses'] })
+      queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['manager-cash-session'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['flat-monthly-distribution'] })
+    },
+  })
+}
+
 
 

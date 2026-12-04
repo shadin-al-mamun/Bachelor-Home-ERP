@@ -1800,6 +1800,7 @@ export function useBoarder(id?: string) {
       // Also sanitize any legacy duplicate guest meal charge (1664 -> 1560)
       const charges = rawCharges
         .filter((c: any) => {
+          if (c.status === 'VOID') return false
           if (!activeAlloc && c.charge_type === 'MEAL') return false
           return true
         })

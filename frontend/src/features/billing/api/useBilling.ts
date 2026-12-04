@@ -421,3 +421,130 @@ export function useAddManualCharge() {
     },
   })
 }
+
+export interface SuperAdminUpdateChargeInput {
+  chargeId: string
+  boarderId?: string
+  amount: number
+  chargeType: ChargeType
+  billingMonth: string
+  dueDate: string
+  description?: string | null
+}
+
+export function validateSuperAdminChargeUpdate(input: SuperAdminUpdateChargeInput): string {
+  if (!input.chargeId) throw new Error('বিলের আইডি পাওয়া যায়নি।')
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('বিলের টাকার পরিমাণ অবশ্যই ০ টাকার বেশি হতে হবে।')
+  }
+  if (!input.billingMonth) throw new Error('বিলিং মাস নির্বাচন করুন।')
+  if (!input.dueDate) throw new Error('বকেয়া পরিশোধের শেষ তারিখ (Due Date) দিন।')
+  return `${input.billingMonth.slice(0, 7)}-01`
+}
+
+export function useSuperAdminUpdateChargeMutation() {
+  const queryClient = useQueryClient()
+  const { profile } = useAuthStore()
+
+  return useMutation({
+    mutationFn: async (input: SuperAdminUpdateChargeInput) => {
+      if (profile?.role !== 'SUPER_ADMIN') {
+        throw new Error('অনুমতি নেই: শুধুমাত্র সুপার অ্যাডমিন বর্ডারের বিল সংশোধন করতে পারবেন।')
+      }
+      const normMonth = validateSuperAdminChargeUpdate(input)
+
+      if (!isSupabaseConfigured) {
+        const idx = MOCK_CHARGES.findIndex((c) => c.id === input.chargeId)
+        if (idx !== -1) {
+          MOCK_CHARGES[idx] = {
+            ...MOCK_CHARGES[idx],
+            amount: input.amount,
+            charge_type: input.chargeType,
+            billing_month: normMonth,
+            due_date: input.dueDate,
+            description: input.description || undefined,
+            updated_at: new Date().toISOString(),
+          }
+        }
+        return { success: true }
+      }
+
+      const { data, error } = await supabase.rpc('fn_super_admin_update_charge', {
+        p_charge_id: input.chargeId,
+        p_amount: input.amount,
+        p_charge_type: input.chargeType,
+        p_billing_month: normMonth,
+        p_due_date: input.dueDate,
+        p_description: input.description?.trim() || null,
+      })
+
+      if (error) {
+        if (error.message?.includes('Could not find the function') || error.message?.includes('schema cache')) {
+          throw new Error('ডাটাবেজে বিল সংশোধন ফাংশন (fn_super_admin_update_charge) এখনও প্রয়োগ করা হয়নি।')
+        }
+        throw new Error(error.message || 'বিল সংশোধন করতে ব্যর্থ হয়েছে।')
+      }
+      return data
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['boarder-dues'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-charges'] })
+      queryClient.invalidateQueries({ queryKey: ['unpaid-charges'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      if (variables.boarderId) {
+        queryClient.invalidateQueries({ queryKey: ['boarder', variables.boarderId] })
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      }
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
+    },
+  })
+}
+
+export function useSuperAdminVoidChargeMutation() {
+  const queryClient = useQueryClient()
+  const { profile } = useAuthStore()
+
+  return useMutation({
+    mutationFn: async ({ chargeId, reason }: { chargeId: string; boarderId?: string; reason?: string }) => {
+      if (profile?.role !== 'SUPER_ADMIN') {
+        throw new Error('অনুমতি নেই: শুধুমাত্র সুপার অ্যাডমিন বর্ডারের বিল বাতিল করতে পারবেন।')
+      }
+      if (!chargeId) throw new Error('বিলের আইডি পাওয়া যায়নি।')
+
+      if (!isSupabaseConfigured) {
+        const idx = MOCK_CHARGES.findIndex((c) => c.id === chargeId)
+        if (idx !== -1) {
+          MOCK_CHARGES[idx].status = 'VOID'
+        }
+        return { success: true }
+      }
+
+      const { data, error } = await supabase.rpc('fn_super_admin_void_charge', {
+        p_charge_id: chargeId,
+        p_reason: reason?.trim() || null,
+      })
+
+      if (error) {
+        if (error.message?.includes('Could not find the function') || error.message?.includes('schema cache')) {
+          throw new Error('ডাটাবেজে বিল বাতিল ফাংশন (fn_super_admin_void_charge) এখনও প্রয়োগ করা হয়নি।')
+        }
+        throw new Error(error.message || 'বিল বাতিল করতে ব্যর্থ হয়েছে।')
+      }
+      return data
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['boarder-dues'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-charges'] })
+      queryClient.invalidateQueries({ queryKey: ['unpaid-charges'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      if (variables.boarderId) {
+        queryClient.invalidateQueries({ queryKey: ['boarder', variables.boarderId] })
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      }
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
+    },
+  })
+}
+

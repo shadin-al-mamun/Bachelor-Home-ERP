@@ -29,10 +29,13 @@ import {
   SlidersHorizontal,
   Megaphone,
   KeyRound,
+  Pencil,
 } from 'lucide-react'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
 import { AdminResetPasswordModal } from '@/features/governance/components/AdminResetPasswordModal'
+import { EditChargeModal } from '@/features/billing/components/EditChargeModal'
+import type { BoarderCharge } from '@/types/database'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { isMealManagerRole } from '@/features/meals/api/useMeals'
 
@@ -42,15 +45,18 @@ export const BoarderDetailPage: React.FC = () => {
   const { data: boarder, isLoading, error } = useBoarder(id)
   const { profile } = useAuthStore()
   const canManageMeals = isMealManagerRole(profile?.role)
-  const initialTab = (searchParams.get('tab') as 'bio' | 'seat' | 'ledger' | 'meals') || 'bio'
+  const rawTab = searchParams.get('tab')
+  const normalizedParamTab = rawTab === 'dues' ? 'ledger' : rawTab
+  const initialTab = (normalizedParamTab as 'bio' | 'seat' | 'ledger' | 'meals') || 'bio'
   const [activeTab, setActiveTab] = useState<'bio' | 'seat' | 'ledger' | 'meals'>(
     ['bio', 'seat', 'ledger', 'meals'].includes(initialTab) ? initialTab : 'bio'
   )
 
   useEffect(() => {
     const tab = searchParams.get('tab')
-    if (tab && ['bio', 'seat', 'ledger', 'meals'].includes(tab)) {
-      setActiveTab(tab as any)
+    const mapped = tab === 'dues' ? 'ledger' : tab
+    if (mapped && ['bio', 'seat', 'ledger', 'meals'].includes(mapped)) {
+      setActiveTab(mapped as any)
     }
   }, [searchParams])
   const [docUrl, setDocUrl] = useState<string | null>(null)
@@ -61,6 +67,7 @@ export const BoarderDetailPage: React.FC = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isSendNoticeOpen, setIsSendNoticeOpen] = useState(false)
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false)
+  const [editingCharge, setEditingCharge] = useState<BoarderCharge | null>(null)
 
   useEffect(() => {
     if (boarder?.nid_document_url) {
@@ -657,6 +664,9 @@ export const BoarderDetailPage: React.FC = () => {
                     <th className="py-3 px-4">পরিশোধিত</th>
                     <th className="py-3 px-4">বকেয়া</th>
                     <th className="py-3 px-4">স্ট্যাটাস</th>
+                    {profile?.role === 'SUPER_ADMIN' && (
+                      <th className="py-3 px-4 text-right">সংশোধন</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
@@ -711,12 +721,27 @@ export const BoarderDetailPage: React.FC = () => {
                               <Badge status="REJECTED">অপরিশোধিত</Badge>
                             )}
                           </td>
+                          {profile?.role === 'SUPER_ADMIN' && (
+                            <td className="py-3 px-4 text-right">
+                              {charge.status !== 'VOID' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCharge(charge)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] font-semibold transition-colors cursor-pointer"
+                                  title="সুপার অ্যাডমিন: বিল সংশোধন বা বাতিল করুন"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>সংশোধন</span>
+                                </button>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       )
                     })
                   ) : (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500">
+                      <td colSpan={profile?.role === 'SUPER_ADMIN' ? 8 : 7} className="py-8 text-center text-slate-500">
                         কোনো চার্জ বা ইনভয়েস রেকর্ড নেই।
                       </td>
                     </tr>
@@ -786,6 +811,15 @@ export const BoarderDetailPage: React.FC = () => {
           phoneNumber: boarder.phone_number,
           subtitle: boarder.boarder_code,
         }}
+      />
+
+      {/* Super Admin Edit Generated Charge Modal */}
+      <EditChargeModal
+        isOpen={Boolean(editingCharge)}
+        onClose={() => setEditingCharge(null)}
+        charge={editingCharge}
+        boarderId={boarder.id}
+        boarderName={boarder.full_name}
       />
     </div>
   )

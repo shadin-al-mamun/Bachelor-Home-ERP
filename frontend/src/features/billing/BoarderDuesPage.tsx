@@ -7,6 +7,7 @@ import {
 import { useFlats } from '@/features/accommodation/api/useAccommodation'
 import { useOwnerDashboard } from '@/features/dashboard/api/useOwnerDashboard'
 import { CollectReceiptModal } from './components/CollectReceiptModal'
+import { useAuthStore } from '@/app/store/useAuthStore'
 import { Button } from '@/components/common/Button'
 import { Badge } from '@/components/common/Badge'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
@@ -30,6 +31,8 @@ import {
 } from 'lucide-react'
 
 export const BoarderDuesPage: React.FC = () => {
+  const { profile } = useAuthStore()
+  const isSuperAdmin = profile?.role === 'SUPER_ADMIN'
   const [search, setSearch] = useState('')
   const [selectedFlat, setSelectedFlat] = useState('ALL')
   const [overdueOnly, setOverdueOnly] = useState(false)
@@ -545,14 +548,14 @@ export const BoarderDuesPage: React.FC = () => {
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <Link to={`/boarders/${row.boarder_id}?tab=dues`}>
+                          <Link to={`/boarders/${row.boarder_id}?tab=ledger`}>
                             <Button
                               variant="ghost"
                               size="sm"
                               className="h-8 px-2.5 text-xs text-slate-300 hover:text-white"
-                              title="চার্জ হিস্ট্রি দেখুন"
+                              title={isSuperAdmin ? 'লেজার দেখুন ও বিল সংশোধন করুন' : 'চার্জ হিস্ট্রি দেখুন'}
                             >
-                              লেজার
+                              {isSuperAdmin ? 'বিল / লেজার' : 'লেজার'}
                             </Button>
                           </Link>
 

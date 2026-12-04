@@ -7,6 +7,7 @@ import {
   type ExtendedReceipt,
 } from './api/useReceipts'
 import { CollectReceiptModal } from './components/CollectReceiptModal'
+import { EditReceiptModal } from './components/EditReceiptModal'
 import { ReceiptPrintView } from './components/ReceiptPrintView'
 import { VoidReceiptModal } from './components/VoidReceiptModal'
 import { Button } from '@/components/common/Button'
@@ -29,6 +30,7 @@ import {
   Zap,
   X,
   MessageCircle,
+  Pencil,
 } from 'lucide-react'
 
 
@@ -49,6 +51,7 @@ export const ReceiptListPage: React.FC = () => {
   // Modals state
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(Boolean(initialBoarderId))
   const [printReceipt, setPrintReceipt] = useState<ExtendedReceipt | null>(null)
+  const [editingReceipt, setEditingReceipt] = useState<ExtendedReceipt | null>(null)
   const [voidReceipt, setVoidReceipt] = useState<ExtendedReceipt | null>(null)
 
   // Fetch all receipts for this view context (e.g. boarder or whole hostel)
@@ -444,6 +447,18 @@ export const ReceiptListPage: React.FC = () => {
                           </a>
                         )}
 
+                        {!rc.is_void && profile?.role === 'SUPER_ADMIN' && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setEditingReceipt(rc)}
+                            className="h-8 px-2 text-xs text-amber-400 hover:bg-amber-500/10 hover:text-amber-300"
+                            title="সুপার অ্যাডমিন: মানি রিসিপ্ট সংশোধন করুন"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+
                         {!rc.is_void && canVoidReceipt && (
                           <Button
                             variant="ghost"
@@ -490,6 +505,16 @@ export const ReceiptListPage: React.FC = () => {
           refetch()
         }}
         receipt={voidReceipt}
+      />
+
+      {/* Super Admin Edit Receipt Modal */}
+      <EditReceiptModal
+        isOpen={Boolean(editingReceipt)}
+        onClose={() => {
+          setEditingReceipt(null)
+          refetch()
+        }}
+        receipt={editingReceipt}
       />
     </div>
   )

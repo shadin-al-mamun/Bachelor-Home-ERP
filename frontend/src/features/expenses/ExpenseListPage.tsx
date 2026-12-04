@@ -16,6 +16,7 @@ import {
   RotateCw,
   Copy,
   FolderPlus,
+  Pencil,
 } from 'lucide-react'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useAccessControlStore } from '@/app/store/useAccessControlStore'
@@ -28,6 +29,7 @@ import {
   type ExpenseFilters,
 } from './api/useExpenses'
 import AddExpenseModal from './components/AddExpenseModal'
+import EditExpenseModal from './components/EditExpenseModal'
 import VoucherPreviewModal from './components/VoucherPreviewModal'
 import ExpenseRejectModal from './components/ExpenseRejectModal'
 import { FlatMonthlyDistributionView } from './components/FlatMonthlyDistributionView'
@@ -76,6 +78,7 @@ export const ExpenseListPage: React.FC = () => {
   })
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false)
   const [previewExpense, setPreviewExpense] = useState<ExtendedExpense | null>(null)
+  const [editingExpense, setEditingExpense] = useState<ExtendedExpense | null>(null)
   const [rejectExpense, setRejectExpense] = useState<ExtendedExpense | null>(null)
   const [copiedVoucher, setCopiedVoucher] = useState<string | null>(null)
 
@@ -622,6 +625,18 @@ export const ExpenseListPage: React.FC = () => {
                             </>
                           )}
 
+                          {/* Super Admin Edit Voucher Button */}
+                          {profile?.role === 'SUPER_ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingExpense(expense)}
+                              className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 transition-colors cursor-pointer"
+                              title="সুপার অ্যাডমিন: খরচের ভাউচার সংশোধন করুন"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
+
                           {/* View details */}
                           <button
                             onClick={() => setPreviewExpense(expense)}
@@ -663,6 +678,13 @@ export const ExpenseListPage: React.FC = () => {
         onClose={() => setRejectExpense(null)}
         onConfirmReject={handleConfirmReject}
         isLoading={reviewMutation.isPending}
+      />
+
+      {/* Super Admin Edit Expense Modal */}
+      <EditExpenseModal
+        expense={editingExpense}
+        isOpen={Boolean(editingExpense)}
+        onClose={() => setEditingExpense(null)}
       />
 
       {/* Category Management Modal */}

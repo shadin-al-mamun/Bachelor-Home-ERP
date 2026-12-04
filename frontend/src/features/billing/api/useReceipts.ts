@@ -879,3 +879,101 @@ export function useVoidReceiptMutation() {
     },
   })
 }
+
+export interface SuperAdminUpdateReceiptItem {
+  head_code: string
+  head_name: string
+  amount: number
+  billing_month?: string | null
+  description?: string | null
+}
+
+export interface SuperAdminUpdateReceiptInput {
+  receiptId: string
+  amount: number
+  paymentMethod: PaymentMethod
+  destinationAccountId: string
+  receiptDate: string
+  transactionReference?: string | null
+  remarks?: string | null
+  items?: SuperAdminUpdateReceiptItem[] | null
+}
+
+export function validateSuperAdminReceiptUpdate(input: SuperAdminUpdateReceiptInput): void {
+  if (!input.receiptId) throw new Error('রিসিপ্ট আইডি পাওয়া যায়নি।')
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('রিসিপ্টের টাকার পরিমাণ অবশ্যই ০ টাকার বেশি হতে হবে।')
+  }
+  if (!input.destinationAccountId) throw new Error('জমার অ্যাকাউন্ট নির্বাচন করুন।')
+  if (!input.receiptDate) throw new Error('রিসিপ্টের তারিখ নির্বাচন করুন।')
+  if (input.items && input.items.length > 0) {
+    const itemsSum = Math.round(input.items.reduce((s, it) => s + Number(it.amount || 0), 0) * 100) / 100
+    if (Math.abs(itemsSum - input.amount) > 0.01) {
+      throw new Error('রিসিপ্টের আইটেমগুলোর যোগফল এবং মোট টাকার পরিমাণ সমান হতে হবে।')
+    }
+  }
+}
+
+export function useSuperAdminUpdateReceiptMutation() {
+  const queryClient = useQueryClient()
+  const { profile } = useAuthStore()
+
+  return useMutation({
+    mutationFn: async (input: SuperAdminUpdateReceiptInput) => {
+      if (profile?.role !== 'SUPER_ADMIN') {
+        throw new Error('অনুমতি নেই: শুধুমাত্র সুপার অ্যাডমিন মানি রিসিপ্ট সংশোধন করতে পারবেন।')
+      }
+      validateSuperAdminReceiptUpdate(input)
+
+      if (!isSupabaseConfigured) {
+        MOCK_RECEIPTS = getStoredReceipts().map((r) =>
+          r.id === input.receiptId
+            ? {
+                ...r,
+                amount: input.amount,
+                payment_method: input.paymentMethod,
+                destination_account_id: input.destinationAccountId,
+                receipt_date: input.receiptDate,
+                transaction_reference: input.transactionReference || undefined,
+                remarks: input.remarks || undefined,
+              }
+            : r
+        )
+        saveStoredReceipts(MOCK_RECEIPTS)
+        return { success: true }
+      }
+
+      const { data, error } = await supabase.rpc('fn_super_admin_update_receipt', {
+        p_receipt_id: input.receiptId,
+        p_amount: input.amount,
+        p_payment_method: input.paymentMethod,
+        p_destination_account_id: input.destinationAccountId,
+        p_receipt_date: input.receiptDate,
+        p_transaction_reference: input.transactionReference?.trim() || null,
+        p_remarks: input.remarks?.trim() || null,
+        p_items: input.items && input.items.length > 0 ? input.items : null,
+      })
+
+      if (error) {
+        if (error.message?.includes('Could not find the function') || error.message?.includes('schema cache')) {
+          throw new Error('ডাটাবেজে রিসিপ্ট সংশোধন ফাংশন (fn_super_admin_update_receipt) এখনও প্রয়োগ করা হয়নি।')
+        }
+        throw new Error(error.message || 'মানি রিসিপ্ট সংশোধন করতে ব্যর্থ হয়েছে।')
+      }
+      return data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['receipts'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-dues'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-charges'] })
+      queryClient.invalidateQueries({ queryKey: ['unpaid-charges'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+    },
+  })
+}
+
