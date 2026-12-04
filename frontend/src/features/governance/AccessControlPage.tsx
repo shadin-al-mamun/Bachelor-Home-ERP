@@ -450,6 +450,34 @@ export const AccessControlPage: React.FC = () => {
         </div>
       )}
 
+      {/* Custom Override Warning in ROLE Mode */}
+      {accessMode === 'ROLE' && (() => {
+        const overriddenOfficers = officers.filter(
+          (o) => o.role === activeRole && hasUserCustomPermissions(o.id)
+        )
+        if (overriddenOfficers.length === 0) return null
+        return (
+          <div className="p-3.5 rounded-2xl bg-amber-950/40 border border-amber-500/40 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                এই পদবীর <strong>{overriddenOfficers.length} জন</strong> কর্মকর্তার ({overriddenOfficers.map((o) => o.full_name).join(', ')}) নিজস্ব কাস্টম পারমিশন চালু আছে। পদবীর পরিবর্তন তাদের ক্ষেত্রে কার্যকর হবে না যতক্ষণ না <strong>নির্দিষ্ট কর্মকর্তা</strong> ট্যাব থেকে তাদের পারমিশন পরিবর্তন বা ডিফল্ট রিসেট করা হয়।
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAccessMode('USER')
+                setActiveUserId(overriddenOfficers[0].id)
+              }}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              কাস্টম পারমিশন দেখুন
+            </button>
+          </div>
+        )
+      })()}
+
       {/* 5B. USER MODE: Officer Selector & Context Banner */}
       {accessMode === 'USER' && (
         <div className="glass-card p-4 rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-slate-900/95 via-slate-900/90 to-cyan-950/20 space-y-4">

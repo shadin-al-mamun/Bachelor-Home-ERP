@@ -34,6 +34,20 @@ import { FlatMonthlyDistributionView } from './components/FlatMonthlyDistributio
 import { ManageCategoriesModal } from '@/features/finance/components/ManageCategoriesModal'
 import type { ExpenseScope } from '@/types/database'
 
+export function canUserReviewExpense(params: {
+  role?: string | null
+  userId?: string | null
+  paidBy?: string | null
+  hasApproveOption: boolean
+}): boolean {
+  const { role, userId, paidBy, hasApproveOption } = params
+  if (role === 'SUPER_ADMIN') return true
+  if (role !== 'ADMIN') return false
+  if (!hasApproveOption) return false
+  if (userId && paidBy && userId === paidBy) return false
+  return true
+}
+
 export const ExpenseListPage: React.FC = () => {
   const { profile } = useAuthStore()
   const { hasOptionAccess } = useAccessControlStore()
@@ -581,7 +595,13 @@ export const ExpenseListPage: React.FC = () => {
                       <td className="px-5 py-3.5 whitespace-nowrap text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {/* Review Action Buttons for Pending */}
-                          {canApproveExpense && isPending && (
+                          {canUserReviewExpense({
+                            role: profile?.role,
+                            userId: profile?.id,
+                            paidBy: expense.paid_by,
+                            hasApproveOption: canApproveExpense,
+                          }) &&
+                            isPending && (
                             <>
                               <button
                                 onClick={() => handleQuickApprove(expense)}
