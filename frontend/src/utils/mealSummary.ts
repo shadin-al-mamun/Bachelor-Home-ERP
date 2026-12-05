@@ -15,6 +15,7 @@ export interface GuestBookingLike {
 
 export interface OptOutMonthMealSummaryInput {
   todayStr: string
+  maxDateStr?: string
   hasActiveSeat: boolean
   admissionDate?: string | null
   allocationStartDate?: string | null
@@ -38,13 +39,22 @@ export interface OptOutMonthMealSummaryResult {
   totalCalculatedCost: number
 }
 
+export function getMonthLastDateStr(yearMonth: string): string {
+  const [y, m] = yearMonth.slice(0, 7).split('-').map(Number)
+  if (!y || !m) return `${yearMonth}-28`
+  const lastDay = new Date(y, m, 0).getDate()
+  return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+}
+
 /**
- * Computes current-month Opt-Out meal count & cost up to today (Asia/Dhaka).
+ * Computes current-month Opt-Out meal count & cost from month/admission start
+ * up to maxDateStr (defaults to todayStr, or month-end when computing forecast).
  * Any unrecorded resident day between effectiveStart and effectiveEnd defaults
  * to enabled sessions ON, matching BoarderMealRecordsTab & monthly meal sheets.
  */
 export function computeOptOutMonthMealSummary({
   todayStr,
+  maxDateStr,
   hasActiveSeat,
   admissionDate,
   allocationStartDate,
@@ -61,12 +71,13 @@ export function computeOptOutMonthMealSummary({
 }: OptOutMonthMealSummaryInput): OptOutMonthMealSummaryResult {
   const currentMonthStr = todayStr.slice(0, 7)
   const monthStart = `${currentMonthStr}-01`
+  const boundaryDate = (maxDateStr || todayStr).slice(0, 10)
 
   const rawStart = (admissionDate || allocationStartDate || '').slice(0, 10)
   const rawEnd = (allocationEndDate || '').slice(0, 10)
 
   const effectiveStart = rawStart && rawStart > monthStart ? rawStart : monthStart
-  const effectiveEnd = rawEnd && rawEnd < todayStr ? rawEnd : todayStr
+  const effectiveEnd = rawEnd && rawEnd < boundaryDate ? rawEnd : boundaryDate
 
   let residentMealsCount = 0
   let estimatedResidentCost = 0
@@ -113,7 +124,7 @@ export function computeOptOutMonthMealSummary({
   let guestMealsCost = 0
 
   guestBookings.forEach((b) => {
-    if (!b.meal_date || !b.meal_date.startsWith(currentMonthStr) || b.meal_date > todayStr) return
+    if (!b.meal_date || !b.meal_date.startsWith(currentMonthStr) || b.meal_date > boundaryDate) return
     if (b.status && b.status !== 'CONFIRMED') return
     const sess = String(b.session || '').toUpperCase()
     const key = `${b.meal_date.slice(0, 10)}_${sess}`
@@ -142,4 +153,22 @@ export function computeOptOutMonthMealSummary({
     estimatedMealCost,
     totalCalculatedCost,
   }
+}
+
+export function computeOptOutMonthMealForecast(
+  input: Omit<OptOutMonthMealSummaryInput, 'maxDateStr'>
+): {
+  soFar: OptOutMonthMealSummaryResult
+  forecast: OptOutMonthMealSummaryResult
+} {
+  const monthEndStr = getMonthLastDateStr(input.todayStr.slice(0, 7))
+  const soFar = computeOptOutMonthMealSummary({
+    ...input,
+    maxDateStr: input.todayStr,
+  })
+  const forecast = computeOptOutMonthMealSummary({
+    ...input,
+    maxDateStr: monthEndStr,
+  })
+  return { soFar, forecast }
 }

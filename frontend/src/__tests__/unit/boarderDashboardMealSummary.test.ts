@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeOptOutMonthMealSummary } from '@/utils/mealSummary'
+import { computeOptOutMonthMealSummary, computeOptOutMonthMealForecast } from '@/utils/mealSummary'
 
 describe('boarderDashboardMealSummary (Opt-Out month summary)', () => {
   it('counts unrecorded resident days up to today using Opt-Out default when meal_selections is empty', () => {
@@ -58,5 +58,29 @@ describe('boarderDashboardMealSummary (Opt-Out month summary)', () => {
 
     expect(res.totalCompletedMeals).toBe(12.5)
     expect(res.totalCalculatedCost).toBe(900)
+  })
+
+  it('computes full-month forecast using live rates, Opt-Out defaults, and explicitly toggled-off days', () => {
+    const { soFar, forecast } = computeOptOutMonthMealForecast({
+      todayStr: '2026-12-05',
+      hasActiveSeat: true,
+      admissionDate: '2026-12-01',
+      selections: [
+        // Tomorrow (Dec 6) breakfast toggled OFF -> deducts 0.5 meal (26 BDT) from full month forecast
+        { meal_date: '2026-12-06', breakfast: false, lunch: true, dinner: true },
+      ],
+      guestBookings: [],
+      breakfastRate: 26,
+      lunchRate: 52,
+      dinnerRate: 52,
+    })
+
+    // Dec 1-5 all ON => 5 * 2.5 = 12.5 meals, 5 * 130 = 650
+    expect(soFar.totalCompletedMeals).toBe(12.5)
+    expect(soFar.totalCalculatedCost).toBe(650)
+
+    // Full December (31 days): 31 * 2.5 - 0.5 (Dec 6 breakfast off) = 77 meals; 31 * 130 - 26 = 4004
+    expect(forecast.totalCompletedMeals).toBe(77)
+    expect(forecast.totalCalculatedCost).toBe(4004)
   })
 })

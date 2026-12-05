@@ -24,6 +24,7 @@ import {
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { isPhoneMatch } from '@/utils/phone'
 import { formatCurrencyBn } from '@/utils/date'
+import { computeOptOutMonthMealForecast } from '@/utils/mealSummary'
 import { useCurrentBoarder } from '@/features/boarders/api/useCurrentBoarder'
 import {
   getDhakaNow,
@@ -190,6 +191,23 @@ export const BoarderMealPortal: React.FC = () => {
     (lunchActive ? lunchRate : 0) +
     (dinnerActive ? dinnerRate : 0)
   const dayTotalCost = dayResidentCost + selectedDateGuestCost
+
+  // Calculate Opt-Out month-to-date and full-month meal forecast using live rates & explicit toggles
+  const { soFar: monthSoFar, forecast: monthForecast } = computeOptOutMonthMealForecast({
+    todayStr,
+    hasActiveSeat: Boolean(activeBoarder?.id),
+    admissionDate: activeBoarder?.admission_date,
+    allocationStartDate: (activeBoarder as any)?.active_allocation?.start_date,
+    allocationEndDate: (activeBoarder as any)?.active_allocation?.end_date,
+    selections,
+    guestBookings: allGuestBookings,
+    breakfastEnabled: settings?.breakfast_enabled ?? true,
+    lunchEnabled: settings?.lunch_enabled ?? true,
+    dinnerEnabled: settings?.dinner_enabled ?? true,
+    breakfastRate,
+    lunchRate,
+    dinnerRate,
+  })
 
   // Generate 12-day date strip (past 1 day, today, next 10 days)
   const dateStrip = Array.from({ length: 12 }, (_, i) => {
@@ -665,21 +683,21 @@ export const BoarderMealPortal: React.FC = () => {
         </div>
 
         {/* Card B: Monthly Forecast Estimation */}
-        <div className="p-5 rounded-3xl bg-slate-900/80 border border-slate-800 shadow-xl flex items-center justify-between">
+        <div className="p-5 rounded-3xl bg-slate-900/80 border border-slate-800 shadow-xl flex items-center justify-between gap-3">
           <div className="space-y-1">
             <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
               <UtensilsCrossed className="w-3.5 h-3.5 text-indigo-400" />
               চলতি মাসের খাবার অনুমান (Forecast):
             </span>
             <div className="text-xl sm:text-2xl font-extrabold font-mono text-indigo-300">
-              ৳{(selections.length * 155).toLocaleString('en-IN')}
+              {formatCurrencyBn(monthForecast.totalCalculatedCost)}
             </div>
             <p className="text-[10px] text-slate-400">
-              মাসশেষে প্রকৃত খাওয়া মিলের সংখ্যা অনুযায়ী চূড়ান্ত বিল যুক্ত হবে
+              আজ পর্যন্ত: {formatCurrencyBn(monthSoFar.totalCalculatedCost)} ({monthSoFar.totalCompletedMeals} মিল) • মাসশেষে আনুমানিক {monthForecast.totalCompletedMeals} মিল
             </p>
           </div>
 
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <span className="text-[10px] font-bold text-indigo-400 px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/30">
               মাসিক বিলিং
             </span>
