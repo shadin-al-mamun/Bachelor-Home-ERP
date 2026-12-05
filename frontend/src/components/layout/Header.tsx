@@ -14,7 +14,9 @@ import {
   Menu,
   Sparkles,
   Camera,
+  RefreshCw,
 } from 'lucide-react'
+import { forceRefreshAppCaches } from '@/utils/pwa'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useBrandingStore } from '@/app/store/useBrandingStore'
 import { Badge, LanguageSwitcher } from '@/components/common'
@@ -236,6 +238,18 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
                   <span className="truncate">হোস্টেল সেটিংস</span>
                 </Link>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsUserMenuOpen(false)
+                  forceRefreshAppCaches()
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-emerald-300 hover:bg-emerald-500/10 hover:text-emerald-200 transition-colors"
+              >
+                <RefreshCw className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="truncate">সর্বশেষ ভার্সন রিফ্রেশ</span>
+              </button>
 
               <button
                 onClick={() => {

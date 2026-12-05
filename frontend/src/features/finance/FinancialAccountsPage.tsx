@@ -697,59 +697,61 @@ export const FinancialAccountsPage: React.FC = () => {
 
         {/* Ledger Table */}
         <div className="rounded-2xl border border-slate-800 overflow-hidden bg-slate-950/60">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950/80 text-slate-400 font-semibold border-b border-slate-800">
-              <tr>
-                <th className="py-3 px-3">তারিখ</th>
-                <th className="py-3 px-3">ভাউচার / রেফারেন্স নং</th>
-                <th className="py-3 px-3">অ্যাকাউন্ট</th>
-                <th className="py-3 px-3">বিবরণ / খাত</th>
-                <th className="py-3 px-3 text-right">ক্রেডিট / জমা (৳)</th>
-                <th className="py-3 px-3 text-right">ডেবিট / খরচ (৳)</th>
-                <th className="py-3 px-3 text-right">রানিং ব্যালেন্স (৳)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {filteredLedger.length === 0 ? (
+          <div className="overflow-x-auto touch-pan-x">
+            <table className="w-full min-w-[780px] text-left text-xs">
+              <thead className="bg-slate-950/80 text-slate-400 font-semibold border-b border-slate-800">
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500">
-                    কোনো লেনদেন রেকর্ড পাওয়া যায়নি। নতুন আদায় বা খরচ এন্ট্রি করলে স্বয়ংক্রিয়ভাবে খতিয়ানে যুক্ত হবে।
-                  </td>
+                  <th className="py-3 px-3 whitespace-nowrap">তারিখ</th>
+                  <th className="py-3 px-3 whitespace-nowrap">ভাউচার / রেফারেন্স নং</th>
+                  <th className="py-3 px-3 whitespace-nowrap">অ্যাকাউন্ট</th>
+                  <th className="py-3 px-3">বিবরণ / খাত</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">ক্রেডিট / জমা (৳)</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">ডেবিট / খরচ (৳)</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap">রানিং ব্যালেন্স (৳)</th>
                 </tr>
-              ) : (
-                filteredLedger.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 px-3 font-mono text-slate-300">
-                      {formatDateBn(row.date)}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-white">
-                      {row.referenceNo}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-300 font-medium">
-                      {row.accountName}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="text-white font-medium block">
-                        {row.description}
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        {row.typeLabel}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400">
-                      {row.credit > 0 ? `+${formatCurrencyBn(row.credit)}` : '—'}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-400">
-                      {row.debit > 0 ? `-${formatCurrencyBn(row.debit)}` : '—'}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-black text-cyan-300">
-                      {formatCurrencyBn(row.runningBalance)}
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {filteredLedger.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                      কোনো লেনদেন রেকর্ড পাওয়া যায়নি। নতুন আদায় বা খরচ এন্ট্রি করলে স্বয়ংক্রিয়ভাবে খতিয়ানে যুক্ত হবে।
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filteredLedger.map((row) => (
+                    <tr key={row.id} className="hover:bg-slate-800/30">
+                      <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+                        {formatDateBn(row.date)}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono font-bold text-white whitespace-nowrap">
+                        {row.referenceNo}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-300 font-medium whitespace-nowrap">
+                        {row.accountName}
+                      </td>
+                      <td className="py-2.5 px-3 min-w-[180px]">
+                        <span className="text-white font-medium block">
+                          {row.description}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          {row.typeLabel}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                        {row.credit > 0 ? `+${formatCurrencyBn(row.credit)}` : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-400 whitespace-nowrap">
+                        {row.debit > 0 ? `-${formatCurrencyBn(row.debit)}` : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-black text-cyan-300 whitespace-nowrap">
+                        {formatCurrencyBn(row.runningBalance)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 

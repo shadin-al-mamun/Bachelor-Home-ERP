@@ -755,20 +755,20 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
             <div className="space-y-2">
               {lineItems.map((item, idx) => (
-                <div key={item.id} className="flex items-center gap-2">
-                  <span className="w-6 text-center text-[11px] font-mono text-slate-500 shrink-0">
+                <div key={item.id} className="flex items-center gap-1.5 sm:gap-2">
+                  <span className="w-4 sm:w-6 text-center text-[11px] font-mono text-slate-500 shrink-0">
                     {idx + 1}.
                   </span>
                   <input
                     type="text"
                     value={item.title}
                     onChange={(e) => handleUpdateLineItem(item.id, 'title', e.target.value)}
-                    placeholder="বিবরণ (যেমন: চাল, ডাল, মাছ)"
+                    placeholder="বিবরণ (চাল, ডাল...)"
                     aria-label={`আইটেম বিবরণ ${idx + 1}`}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-500 transition-all"
+                    className="flex-1 min-w-0 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-emerald-500 transition-all"
                   />
-                  <div className="relative w-32 sm:w-36 shrink-0">
-                    <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400 text-xs font-bold">
+                  <div className="relative w-24 sm:w-36 shrink-0">
+                    <span className="absolute inset-y-0 left-0 pl-2 sm:pl-2.5 flex items-center pointer-events-none text-slate-400 text-xs font-bold">
                       ৳
                     </span>
                     <input
@@ -778,7 +778,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                       onChange={(e) => handleUpdateLineItem(item.id, 'amount', e.target.value)}
                       placeholder="টাকা"
                       aria-label={`আইটেম টাকা ${idx + 1}`}
-                      className="w-full pl-6 pr-2.5 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white font-mono text-xs font-semibold focus:outline-none focus:border-emerald-500 transition-all placeholder-slate-500"
+                      className="w-full pl-5 sm:pl-6 pr-2 sm:pr-2.5 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white font-mono text-xs font-semibold focus:outline-none focus:border-emerald-500 transition-all placeholder-slate-500"
                     />
                   </div>
                   {lineItems.length > 1 && (

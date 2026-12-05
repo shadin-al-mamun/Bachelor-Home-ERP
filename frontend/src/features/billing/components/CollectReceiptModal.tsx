@@ -956,7 +956,8 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
             </div>
 
             <div className="rounded-xl border border-slate-800 overflow-hidden bg-slate-900/40">
-              <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto touch-pan-x">
+                <table className="w-full min-w-[540px] text-left text-xs">
                 <thead className="bg-slate-950/80 text-slate-400 font-semibold border-b border-slate-800">
                   <tr>
                     <th className="py-2.5 px-3 w-48">বিলিং খাত</th>
@@ -1042,6 +1043,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                   </tr>
                 </tfoot>
               </table>
+              </div>
             </div>
           </div>
 

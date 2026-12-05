@@ -31,7 +31,7 @@ export const AppLayout: React.FC = () => {
         <Header onToggleSidebar={() => setIsMobileMenuOpen(true)} />
 
         {/* Dynamic Outlet with bottom padding on mobile for MobileNav */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-7xl w-full mx-auto">
           {/* Real-Time Operational Alert Banners */}
           <OperationalAlertBanner />
 

@@ -6,11 +6,10 @@ import './styles/print.css'
 import './i18n'
 import App from './App.tsx'
 
-// Safe Service Worker registration for PWA with automatic activation
+// Safe Service Worker registration for PWA with automatic activation and single reload
 const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
-    // Auto update service worker immediately when new build arrives
     updateSW(true)
   },
   onOfflineReady() {
@@ -18,17 +17,30 @@ const updateSW = registerSW({
   },
 })
 
-// Check for service worker updates immediately and on visibility change
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.ready
-    .then((reg) => reg.update())
-    .catch(() => {})
+  let hadController = Boolean(navigator.serviceWorker.controller)
+  let reloadingForUpdate = false
 
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloadingForUpdate) {
+      reloadingForUpdate = true
+      window.location.reload()
+    }
+    hadController = true
+  })
+
+  const checkForSWUpdate = () => {
+    navigator.serviceWorker.ready
+      .then((reg) => reg.update())
+      .catch(() => {})
+  }
+
+  checkForSWUpdate()
+  window.addEventListener('focus', checkForSWUpdate)
+  window.addEventListener('online', checkForSWUpdate)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      navigator.serviceWorker.ready
-        .then((reg) => reg.update())
-        .catch(() => {})
+      checkForSWUpdate()
     }
   })
 }
@@ -38,4 +50,3 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
-
