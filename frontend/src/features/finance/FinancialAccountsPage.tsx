@@ -298,8 +298,9 @@ export const FinancialAccountsPage: React.FC = () => {
       })
     })
 
-    // 4. Internal Transfers
+    // 4. Internal Transfers (Only Approved transfers affect ledger & balances)
     transfers.forEach((trf) => {
+      if (trf.status === 'PENDING' || trf.status === 'REJECTED') return
       // Outflow for from_account
       if (visibleAccountIds.has(trf.from_account_id)) {
         list.push({

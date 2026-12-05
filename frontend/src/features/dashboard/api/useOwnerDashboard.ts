@@ -351,7 +351,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             .eq('status', 'CONFIRMED'),
           supabase.from('meal_selections').select('boarder_id, breakfast, lunch, dinner').eq('meal_date', todayStr),
           supabase.from('meal_selections').select('boarder_id, breakfast, lunch, dinner').eq('meal_date', tomorrowStr),
-          supabase.from('account_transfers').select('id, from_account_id, to_account_id, amount, transfer_date'),
+          supabase.from('account_transfers').select('id, from_account_id, to_account_id, amount, transfer_date, status'),
           supabase.from('profiles').select('id, full_name, phone_number, role'),
           supabase.from('staff_advances').select('id, amount, disbursed_from_account_id, status, voucher_no, expense_id, advance_date, disbursed_by'),
           supabase.from('payroll_items').select('id, paid_amount, payment_status, disbursed_from_account_id'),
@@ -645,7 +645,10 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             : filteredIncomes.reduce((sum, i) => sum + (Number(i.amount) || 0), 0)
 
         // 5. Manager Cash in Custody (Single Source of Truth: Authoritative Running Ledger Balance)
-        const allTransfers = (transfersRes?.data || []) as any[]
+        // Exclude PENDING and REJECTED transfers so unconfirmed transfers never change account balances
+        const allTransfers = ((transfersRes?.data || []) as any[]).filter(
+          (t: any) => t.status !== 'PENDING' && t.status !== 'REJECTED'
+        )
         const allProfiles = (profilesRes?.data || []) as any[]
 
         const managerCashBreakdown: ManagerCashBreakdownItem[] = managerAccounts.map((a: any) => {

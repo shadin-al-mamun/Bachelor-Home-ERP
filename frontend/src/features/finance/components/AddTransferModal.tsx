@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import {
   useRecordTransferMutation,
+  useAccountTransfers,
   type RecordTransferInput,
 } from '../api/useFinance'
 import { useExpenseAccounts } from '@/features/expenses/api/useExpenses'
@@ -27,6 +28,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
   onClose,
 }) => {
   const { data: accounts = [] } = useExpenseAccounts()
+  const { data: pendingTransfers = [] } = useAccountTransfers({ status: 'PENDING' }, { enabled: isOpen })
   const transferMutation = useRecordTransferMutation()
 
   // Form State
@@ -41,6 +43,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successTransferNo, setSuccessTransferNo] = useState<string | null>(null)
+  const [successRequiresApproval, setSuccessRequiresApproval] = useState<boolean>(false)
 
   const { profile } = useAuthStore()
   const isAdmin = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN'
@@ -71,7 +74,9 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
   React.useEffect(() => {
     if (fromAccountId && accounts.length > 0) {
       if (!toAccountId || toAccountId === fromAccountId) {
-        const defaultDest = accounts.find((a) => a.id !== fromAccountId)
+        const defaultDest =
+          accounts.find((a) => a.id !== fromAccountId && a.account_type === 'CASH_OWNER') ||
+          accounts.find((a) => a.id !== fromAccountId)
         if (defaultDest) {
           setToAccountId(defaultDest.id)
         }
@@ -79,14 +84,26 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
     }
   }, [fromAccountId, toAccountId, accounts])
 
+  const pendingOutgoing = React.useMemo(
+    () =>
+      pendingTransfers
+        .filter((t) => t.from_account_id === fromAccountId && t.status === 'PENDING')
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0),
+    [pendingTransfers, fromAccountId]
+  )
+
   if (!isOpen) return null
 
   const fromAccount = accounts.find((a) => a.id === fromAccountId)
   const toAccount = accounts.find((a) => a.id === toAccountId)
   const parsedAmount = parseFloat(amount) || 0
 
+  const availableFromBalance = fromAccount
+    ? Math.max(0, Number(fromAccount.current_balance || 0) - pendingOutgoing)
+    : 0
+
   const isSameAccount = fromAccountId === toAccountId && fromAccountId !== ''
-  const isInsufficient = fromAccount ? parsedAmount > fromAccount.current_balance : false
+  const isInsufficient = fromAccount ? parsedAmount > availableFromBalance : false
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -108,7 +125,11 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
     }
 
     if (isInsufficient) {
-      setErrorMsg(`উৎস একাউন্টে পর্যাপ্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAccount?.current_balance.toLocaleString('en-IN')}`)
+      setErrorMsg(
+        pendingOutgoing > 0
+          ? `উৎস একাউন্টে পর্যাপ্ত উন্মুক্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAccount?.current_balance.toLocaleString('en-IN')}, অপেক্ষমাণ ট্রান্সফার: ৳${pendingOutgoing.toLocaleString('en-IN')}`
+          : `উৎস একাউন্টে পর্যাপ্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAccount?.current_balance.toLocaleString('en-IN')}`
+      )
       return
     }
 
@@ -123,12 +144,14 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
       }
 
       const res = await transferMutation.mutateAsync(payload)
+      setSuccessRequiresApproval(Boolean(res?.requires_approval || res?.status === 'PENDING' || !isAdmin))
       setSuccessTransferNo(res.transfer_number || 'TRF-DONE')
 
       setTimeout(() => {
         setSuccessTransferNo(null)
+        setSuccessRequiresApproval(false)
         onClose()
-      }, 1500)
+      }, 1800)
     } catch (err: any) {
       setErrorMsg(err.message || 'টাকা স্থানান্তর করতে ব্যর্থ হয়েছে।')
     }
@@ -162,27 +185,53 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
 
         {/* Modal Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
-          {/* Accounting Guard Banner */}
+          {/* Accounting Guard & Two-Step Approval Banner */}
           <div className="p-3.5 rounded-2xl bg-indigo-950/30 border border-indigo-500/20 text-indigo-300 text-xs flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <span className="font-semibold text-white">দ্বৈত গণনা রোধ ও হিসাববিজ্ঞান সুরক্ষা:</span>
+            <div className="space-y-1">
+              <span className="font-semibold text-white">
+                {isAdmin
+                  ? 'দ্বৈত গণনা রোধ ও হিসাববিজ্ঞান সুরক্ষা:'
+                  : '২-ধাপের রিসিভ অনুমোদন সিস্টেম সক্রিয়:'}
+              </span>
               <p className="text-slate-300 leading-relaxed text-[11px]">
-                এই স্থানান্তরটি একটি অভ্যন্তরীণ অর্থ স্থানান্তর। এটি মূল হোস্টেলের নিট ক্যাপিটাল পরিবর্তন করে না এবং কোনো অবস্থাতেই নতুন আয় (Income) বা পরিচালন ব্যয় (Expense) হিসেবে গণ্য হবে না।
+                {isAdmin
+                  ? 'এই স্থানান্তরটি একটি অভ্যন্তরীণ অর্থ স্থানান্তর। সুপারএডমিন/এডমিন কর্তৃক এন্ট্রিকৃত ট্রান্সফার সাথে সাথেই উভয় একাউন্টে সমন্বয় হয়।'
+                  : 'ম্যানেজার ট্রান্সফার সাবমিট করলে তা প্রথমে "অপেক্ষমাণ (Pending Receive)" অবস্থায় থাকবে। সুপারএডমিন/এডমিন বাস্তবে টাকা বুঝে পেয়ে রিসিভ অনুমোদন (Confirm) করলে তবেই আপনার ক্যাশ কমবে এবং মেইন একাউন্টে টাকা জমা হবে।'}
               </p>
+              {!isAdmin && pendingOutgoing > 0 && (
+                <p className="text-amber-300 text-[11px] font-medium">
+                  * এই একাউন্টে ইতিমধ্যে ৳{pendingOutgoing.toLocaleString('en-IN')} টাকার ট্রান্সফার অনুমোদনের অপেক্ষায় রয়েছে (উন্মুক্ত ব্যালেন্স: ৳{availableFromBalance.toLocaleString('en-IN')})।
+                </p>
+              )}
             </div>
           </div>
 
           {/* Success Banner */}
           {successTransferNo && (
-            <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 flex items-center gap-3 animate-fade-in">
-              <CheckCircle className="w-6 h-6 text-emerald-400 shrink-0" />
+            <div
+              className={`p-4 rounded-2xl flex items-center gap-3 animate-fade-in border ${
+                successRequiresApproval
+                  ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-200'
+                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              }`}
+            >
+              <CheckCircle
+                className={`w-6 h-6 shrink-0 ${
+                  successRequiresApproval ? 'text-cyan-400' : 'text-emerald-400'
+                }`}
+              />
               <div>
-                <p className="text-sm font-bold text-emerald-300">
-                  অর্থ স্থানান্তর সফল হয়েছে!
+                <p className="text-sm font-bold">
+                  {successRequiresApproval
+                    ? 'ট্রান্সফার অনুরোধ পাঠানো হয়েছে (অপেক্ষমাণ)!'
+                    : 'অর্থ স্থানান্তর সফল হয়েছে!'}
                 </p>
-                <p className="text-xs text-emerald-400/80">
-                  ট্রান্সফার নম্বর: <span className="font-mono font-bold text-white">{successTransferNo}</span>। উভয় একাউন্টের ব্যালেন্স সমন্বয় করা হয়েছে।
+                <p className="text-xs opacity-85">
+                  ট্রান্সফার নম্বর: <span className="font-mono font-bold text-white">{successTransferNo}</span>।{' '}
+                  {successRequiresApproval
+                    ? 'সুপারএডমিন/এডমিন বাস্তবে টাকা রিসিভ অনুমোদন করলে তবেই উভয় একাউন্টের ব্যালেন্স সমন্বয় হবে।'
+                    : 'উভয় একাউন্টের ব্যালেন্স সমন্বয় করা হয়েছে।'}
                 </p>
               </div>
             </div>
@@ -269,7 +318,9 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
                 {/* Source Node */}
                 <div className="w-full sm:w-5/12 p-3 rounded-xl bg-slate-900 border border-slate-800 text-center space-y-1">
-                  <span className="text-[10px] text-rose-400 font-medium block">উৎস থেকে কর্তন</span>
+                  <span className="text-[10px] text-rose-400 font-medium block">
+                    {isAdmin ? 'উৎস থেকে কর্তন' : 'অনুমোদন পেলে উৎস থেকে কর্তন'}
+                  </span>
                   <p className="font-semibold text-white truncate">{fromAccount.account_name}</p>
                   <p className="font-mono text-xs text-slate-400">
                     ৳{fromAccount.current_balance.toLocaleString('en-IN')} ➜{' '}
@@ -291,7 +342,9 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
 
                 {/* Destination Node */}
                 <div className="w-full sm:w-5/12 p-3 rounded-xl bg-slate-900 border border-slate-800 text-center space-y-1">
-                  <span className="text-[10px] text-emerald-400 font-medium block">গন্তব্যে জমা</span>
+                  <span className="text-[10px] text-emerald-400 font-medium block">
+                    {isAdmin ? 'গন্তব্যে জমা' : 'অনুমোদন পেলে গন্তব্যে জমা'}
+                  </span>
                   <p className="font-semibold text-white truncate">{toAccount.account_name}</p>
                   <p className="font-mono text-xs text-slate-400">
                     ৳{toAccount.current_balance.toLocaleString('en-IN')} ➜{' '}
@@ -402,12 +455,14 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
               {transferMutation.isPending ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>স্থানান্তর হচ্ছে...</span>
+                  <span>{isAdmin ? 'স্থানান্তর হচ্ছে...' : 'অনুরোধ পাঠানো হচ্ছে...'}</span>
                 </>
               ) : (
                 <>
                   <ArrowRightLeft className="w-4 h-4" />
-                  <span>ফান্ড স্থানান্তর সম্পন্ন করুন</span>
+                  <span>
+                    {isAdmin ? 'ফান্ড স্থানান্তর সম্পন্ন করুন' : 'রিসিভ অনুমোদনের জন্য পাঠান'}
+                  </span>
                 </>
               )}
             </button>

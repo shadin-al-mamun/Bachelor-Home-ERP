@@ -14,27 +14,42 @@ import {
   Smartphone,
   Banknote,
   Edit3,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
 } from 'lucide-react'
-import type { FinancialAccount } from '@/types/database'
+import type { FinancialAccount, ApprovalStatus } from '@/types/database'
 import {
   useAccountTransfers,
+  useReviewTransferMutation,
   type TransferFilters,
+  type ExtendedAccountTransfer,
 } from './api/useFinance'
 import { useExpenseAccounts } from '@/features/expenses/api/useExpenses'
+import { useAuthStore } from '@/app/store/useAuthStore'
 import AddTransferModal from './components/AddTransferModal'
+import TransferRejectModal from './components/TransferRejectModal'
 import { CreateFinancialAccountModal } from './components/CreateFinancialAccountModal'
 
 export const AccountTransfersPage: React.FC = () => {
+  const { profile } = useAuthStore()
+  const isAdmin = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN'
+
   // Filter States
   const [searchQuery, setSearchQuery] = useState('')
   const [fromAccountFilter, setFromAccountFilter] = useState<string>('ALL')
   const [toAccountFilter, setToAccountFilter] = useState<string>('ALL')
+  const [statusFilter, setStatusFilter] = useState<ApprovalStatus | 'ALL'>('ALL')
   const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | 'THIS_MONTH'>('THIS_MONTH')
 
   // Modals & Copy
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [isCreateAccountModalOpen, setIsCreateAccountModalOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<FinancialAccount | null>(null)
+  const [rejectingTransfer, setRejectingTransfer] = useState<ExtendedAccountTransfer | null>(null)
+  const [approvingId, setApprovingId] = useState<string | null>(null)
+  const [reviewError, setReviewError] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const filters: TransferFilters = useMemo(
@@ -42,21 +57,35 @@ export const AccountTransfersPage: React.FC = () => {
       searchQuery,
       fromAccountId: fromAccountFilter,
       toAccountId: toAccountFilter,
+      status: statusFilter,
       dateRange: dateFilter,
     }),
-    [searchQuery, fromAccountFilter, toAccountFilter, dateFilter]
+    [searchQuery, fromAccountFilter, toAccountFilter, statusFilter, dateFilter]
   )
 
   const { data: transfers = [], isLoading, refetch, isRefetching } = useAccountTransfers(filters)
   const { data: accounts = [] } = useExpenseAccounts()
+  const reviewMutation = useReviewTransferMutation()
 
-  // Calculate Metrics
+  // Calculate Metrics (Only APPROVED transfers affect actual settled volume; track PENDING separately)
   const metrics = useMemo(() => {
     let totalVolume = 0
     let bankInflows = 0
     let cashReplenishments = 0
+    let approvedCount = 0
+    let pendingCount = 0
+    let pendingVolume = 0
 
     transfers.forEach((t) => {
+      if (t.status === 'PENDING') {
+        pendingCount += 1
+        pendingVolume += t.amount
+        return
+      }
+      if (t.status === 'REJECTED') {
+        return
+      }
+      approvedCount += 1
       totalVolume += t.amount
       if (t.to_account_name.toLowerCase().includes('bank')) {
         bankInflows += t.amount
@@ -73,9 +102,35 @@ export const AccountTransfersPage: React.FC = () => {
       bankInflows,
       cashReplenishments,
       totalLiquidBalance,
-      count: transfers.length,
+      count: approvedCount,
+      pendingCount,
+      pendingVolume,
     }
   }, [transfers, accounts])
+
+  const handleConfirmReceive = async (transfer: ExtendedAccountTransfer) => {
+    setReviewError(null)
+    setApprovingId(transfer.id)
+    try {
+      await reviewMutation.mutateAsync({
+        transferId: transfer.id,
+        status: 'APPROVED',
+      })
+    } catch (err: any) {
+      setReviewError(err.message || 'রিসিভ অনুমোদন করতে ব্যর্থ হয়েছে।')
+    } finally {
+      setApprovingId(null)
+    }
+  }
+
+  const handleConfirmReject = async (transferId: string, reason: string) => {
+    setReviewError(null)
+    await reviewMutation.mutateAsync({
+      transferId,
+      status: 'REJECTED',
+      rejectionReason: reason,
+    })
+  }
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text)
@@ -267,33 +322,44 @@ export const AccountTransfersPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Card 4: Accounting Guard */}
+        {/* Card 4: Pending Approval Guard */}
         <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 backdrop-blur-sm relative overflow-hidden group">
           <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/10 rounded-full blur-2xl group-hover:bg-emerald-500/20 transition-all pointer-events-none" />
           <span className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5" />
-            দ্বৈত গণনা সুরক্ষা
+            {metrics.pendingCount > 0 ? `রিসিভ অপেক্ষমাণ (${metrics.pendingCount}টি)` : '২-ধাপের রিসিভ সুরক্ষা'}
           </span>
-          <div className="text-xl sm:text-2xl font-bold text-white mt-1">
-            ১০০% সুরক্ষিত
+          <div className="text-xl sm:text-2xl font-bold font-mono text-white mt-1">
+            {metrics.pendingCount > 0
+              ? `৳${metrics.pendingVolume.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+              : '১০০% সুরক্ষিত'}
           </div>
           <p className="text-[10px] text-slate-400 mt-0.5">
-            আয় ও ব্যয়ে ডাবল কাউন্টিং বাদ দেওয়া হয়েছে
+            {metrics.pendingCount > 0
+              ? 'অ্যাডমিন অনুমোদনের আগ পর্যন্ত ব্যালেন্স অপরিবর্তিত থাকে'
+              : 'রিসিভ অনুমোদনের পরই ব্যালেন্স সমন্বয় হয়'}
           </p>
         </div>
       </div>
+
+      {reviewError && (
+        <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{reviewError}</span>
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="glass-card p-4 rounded-3xl border border-slate-800/80">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
           {/* Search Box */}
-          <div className="lg:col-span-4 relative">
+          <div className="lg:col-span-3 relative">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ট্রান্সফার নং, রেফারেন্স বা মন্তব্য দিয়ে খুঁজুন..."
+              placeholder="ট্রান্সফার নং, রেফারেন্স..."
               className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 transition-all"
             />
           </div>
@@ -315,18 +381,32 @@ export const AccountTransfersPage: React.FC = () => {
           </div>
 
           {/* To Account Filter */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <select
               value={toAccountFilter}
               onChange={(e) => setToAccountFilter(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
             >
-              <option value="ALL">সকল গন্তব্য একাউন্ট (To All)</option>
+              <option value="ALL">সকল গন্তব্য (To All)</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.account_name}
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* Status Filter */}
+          <div className="lg:col-span-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as ApprovalStatus | 'ALL')}
+              className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+            >
+              <option value="ALL">সকল স্ট্যাটাস</option>
+              <option value="PENDING">অপেক্ষমাণ (Pending)</option>
+              <option value="APPROVED">অনুমোদিত (Confirmed)</option>
+              <option value="REJECTED">প্রত্যাখ্যাত (Rejected)</option>
             </select>
           </div>
 
@@ -362,6 +442,7 @@ export const AccountTransfersPage: React.FC = () => {
               setSearchQuery('')
               setFromAccountFilter('ALL')
               setToAccountFilter('ALL')
+              setStatusFilter('ALL')
               setDateFilter('ALL')
             }}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors"
@@ -380,14 +461,21 @@ export const AccountTransfersPage: React.FC = () => {
                   <th className="px-4 py-3.5 text-right">স্থানান্তরিত পরিমাণ</th>
                   <th className="px-4 py-3.5">রেফারেন্স / ট্রানজেকশন</th>
                   <th className="px-4 py-3.5">উদ্দেশ্য / মন্তব্য</th>
-                  <th className="px-5 py-3.5 text-right">রেকর্ড করেছেন</th>
+                  <th className="px-4 py-3.5">অবস্থা (Status)</th>
+                  <th className="px-5 py-3.5 text-right">রেকর্ড / অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-medium">
-                {transfers.map((transfer) => (
+                {transfers.map((transfer) => {
+                  const isPending = transfer.status === 'PENDING'
+                  const isRejected = transfer.status === 'REJECTED'
+                  const isThisApproving = approvingId === transfer.id && reviewMutation.isPending
+                  return (
                   <tr
                     key={transfer.id}
-                    className="hover:bg-slate-800/30 transition-colors group"
+                    className={`hover:bg-slate-800/30 transition-colors group ${
+                      isPending ? 'bg-cyan-950/15' : ''
+                    }`}
                   >
                     {/* Transfer No & Date */}
                     <td className="px-5 py-3.5 whitespace-nowrap">
@@ -430,7 +518,15 @@ export const AccountTransfersPage: React.FC = () => {
 
                     {/* Amount */}
                     <td className="px-4 py-3.5 whitespace-nowrap text-right">
-                      <span className="font-mono font-bold text-sm text-cyan-400">
+                      <span
+                        className={`font-mono font-bold text-sm ${
+                          isRejected
+                            ? 'text-slate-500 line-through'
+                            : isPending
+                            ? 'text-amber-300'
+                            : 'text-cyan-400'
+                        }`}
+                      >
                         ৳{transfer.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </span>
                     </td>
@@ -451,14 +547,68 @@ export const AccountTransfersPage: React.FC = () => {
                       <p className="text-slate-300 text-xs line-clamp-2 leading-relaxed" title={transfer.remarks || ''}>
                         {transfer.remarks || 'কোনো মন্তব্য নেই'}
                       </p>
+                      {isRejected && transfer.rejection_reason && (
+                        <p className="text-[10px] text-rose-300 mt-1">
+                          প্রত্যাখ্যান কারণ: {transfer.rejection_reason}
+                        </p>
+                      )}
                     </td>
 
-                    {/* Creator */}
+                    {/* Status */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      {isPending ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                          <Clock className="w-3 h-3" />
+                          অপেক্ষমাণ (Pending)
+                        </span>
+                      ) : isRejected ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                          <XCircle className="w-3 h-3" />
+                          প্রত্যাখ্যাত
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          <CheckCircle2 className="w-3 h-3" />
+                          অনুমোদিত
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Creator & Admin Actions */}
                     <td className="px-5 py-3.5 whitespace-nowrap text-right text-slate-400 text-xs">
-                      {transfer.creator_name}
+                      <div className="flex flex-col items-end gap-1.5">
+                        <span className="text-slate-300">{transfer.creator_name}</span>
+                        {isPending && isAdmin ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmReceive(transfer)}
+                              disabled={reviewMutation.isPending}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] inline-flex items-center gap-1 shadow-sm disabled:opacity-50 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>{isThisApproving ? 'হচ্ছে...' : 'রিসিভ অনুমোদন'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRejectingTransfer(transfer)}
+                              disabled={reviewMutation.isPending}
+                              className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-semibold text-[10px] inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                            >
+                              <XCircle className="w-3 h-3" />
+                              <span>প্রত্যাখ্যান</span>
+                            </button>
+                          </div>
+                        ) : transfer.reviewer_name ? (
+                          <span className="text-[10px] text-slate-500">
+                            যাচাই: {transfer.reviewer_name}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -469,6 +619,15 @@ export const AccountTransfersPage: React.FC = () => {
       <AddTransferModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
+      />
+
+      {/* Reject Transfer Modal */}
+      <TransferRejectModal
+        transfer={rejectingTransfer}
+        isOpen={Boolean(rejectingTransfer)}
+        onClose={() => setRejectingTransfer(null)}
+        onConfirmReject={handleConfirmReject}
+        isLoading={reviewMutation.isPending}
       />
 
       {/* Create / Edit Financial Account Modal */}

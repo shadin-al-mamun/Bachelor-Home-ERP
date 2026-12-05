@@ -4,7 +4,9 @@ import type {
   Income,
   IncomeCategory,
   AccountTransfer,
+  ApprovalStatus,
 } from '@/types/database'
+import { useAuthStore } from '@/app/store/useAuthStore'
 import {
   MOCK_ACCOUNTS,
   MOCK_FLATS,
@@ -33,6 +35,8 @@ export interface ExtendedAccountTransfer extends AccountTransfer {
   from_account_name: string
   to_account_name: string
   creator_name: string
+  status: ApprovalStatus
+  reviewer_name?: string | null
 }
 
 export interface IncomeFilters {
@@ -47,6 +51,7 @@ export interface TransferFilters {
   searchQuery?: string
   fromAccountId?: string
   toAccountId?: string
+  status?: ApprovalStatus | 'ALL'
   dateRange?: 'ALL' | 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH'
 }
 
@@ -393,9 +398,13 @@ export function useIncomeCategories() {
   })
 }
 
-export function useAccountTransfers(filters?: TransferFilters) {
+export function useAccountTransfers(
+  filters?: TransferFilters,
+  options?: { enabled?: boolean }
+) {
   return useQuery({
     queryKey: ['account-transfers', filters],
+    enabled: options?.enabled ?? true,
     queryFn: async (): Promise<ExtendedAccountTransfer[]> => {
       if (!isSupabaseConfigured) {
         let list = [...MOCK_TRANSFERS]
@@ -408,6 +417,10 @@ export function useAccountTransfers(filters?: TransferFilters) {
           list = list.filter((t) => t.to_account_id === filters.toAccountId)
         }
 
+        if (filters?.status && filters.status !== 'ALL') {
+          list = list.filter((t) => (t.status || 'APPROVED') === filters.status)
+        }
+
         if (filters?.searchQuery && filters.searchQuery.trim() !== '') {
           const q = filters.searchQuery.toLowerCase()
           list = list.filter(
@@ -416,7 +429,8 @@ export function useAccountTransfers(filters?: TransferFilters) {
               (t.reference && t.reference.toLowerCase().includes(q)) ||
               (t.remarks && t.remarks.toLowerCase().includes(q)) ||
               t.from_account_name.toLowerCase().includes(q) ||
-              t.to_account_name.toLowerCase().includes(q)
+              t.to_account_name.toLowerCase().includes(q) ||
+              t.creator_name.toLowerCase().includes(q)
           )
         }
 
@@ -436,7 +450,8 @@ export function useAccountTransfers(filters?: TransferFilters) {
           *,
           from_account:from_account_id ( id, account_name ),
           to_account:to_account_id ( id, account_name ),
-          creator:created_by ( full_name )
+          creator:created_by ( full_name ),
+          reviewer:reviewed_by ( full_name )
         `)
         .order('transfer_date', { ascending: false })
 
@@ -446,6 +461,10 @@ export function useAccountTransfers(filters?: TransferFilters) {
 
       if (filters?.toAccountId && filters.toAccountId !== 'ALL') {
         query = query.eq('to_account_id', filters.toAccountId)
+      }
+
+      if (filters?.status && filters.status !== 'ALL') {
+        query = query.eq('status', filters.status)
       }
 
       if (filters?.searchQuery && filters.searchQuery.trim() !== '') {
@@ -462,9 +481,11 @@ export function useAccountTransfers(filters?: TransferFilters) {
 
       return (data || []).map((row: any) => ({
         ...row,
+        status: (row.status as ApprovalStatus) || 'APPROVED',
         from_account_name: row.from_account?.account_name || 'উৎস একাউন্ট',
         to_account_name: row.to_account?.account_name || 'গন্তব্য একাউন্ট',
         creator_name: row.creator?.full_name || 'ম্যানেজার',
+        reviewer_name: row.reviewer?.full_name || null,
       }))
     },
   })
@@ -604,22 +625,34 @@ export function useRecordTransferMutation() {
           throw new Error('উৎস এবং গন্তব্য একই একাউন্ট হতে পারে না।')
         }
 
-        const fromAcc = MOCK_ACCOUNTS.find((a) => a.id === input.fromAccountId)
-        const toAcc = MOCK_ACCOUNTS.find((a) => a.id === input.toAccountId)
+        const profile = useAuthStore.getState().profile
+        const isAdmin = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN'
+        const allAccounts = getStoredFinancialAccounts()
+        const fromAcc = allAccounts.find((a) => a.id === input.fromAccountId) || MOCK_ACCOUNTS.find((a) => a.id === input.fromAccountId)
+        const toAcc = allAccounts.find((a) => a.id === input.toAccountId) || MOCK_ACCOUNTS.find((a) => a.id === input.toAccountId)
 
         if (!fromAcc || !toAcc) {
           throw new Error('একাউন্ট পাওয়া যায়নি।')
         }
 
-        if (fromAcc.current_balance < input.amount) {
+        const pendingOutgoing = MOCK_TRANSFERS
+          .filter((t) => t.from_account_id === input.fromAccountId && t.status === 'PENDING')
+          .reduce((sum, t) => sum + Number(t.amount || 0), 0)
+
+        if ((fromAcc.current_balance - pendingOutgoing) < input.amount) {
           throw new Error(`উৎস একাউন্টে পর্যাপ্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAcc.current_balance}`)
         }
 
         const transferNo = `TRF-${Math.floor(1000 + MOCK_TRANSFERS.length + 1).toString().padStart(6, '0')}`
+        const status: ApprovalStatus = isAdmin ? 'APPROVED' : 'PENDING'
 
-        // Execute atomic balance update
-        fromAcc.current_balance -= input.amount
-        toAcc.current_balance += input.amount
+        // Deduct/credit balances IMMEDIATELY only for SUPER_ADMIN / ADMIN;
+        // Manager-submitted transfers remain PENDING until receive confirmation.
+        if (status === 'APPROVED') {
+          fromAcc.current_balance -= input.amount
+          toAcc.current_balance += input.amount
+          saveStoredFinancialAccounts(allAccounts)
+        }
 
         const newTransfer: ExtendedAccountTransfer = {
           id: `trf-${Date.now()}`,
@@ -632,8 +665,13 @@ export function useRecordTransferMutation() {
           transfer_date: input.transferDate || new Date().toISOString(),
           reference: input.reference || null,
           remarks: input.remarks || null,
-          created_by: 'usr-mgr1',
-          creator_name: 'দায়িত্বপ্রাপ্ত ম্যানেজার',
+          status,
+          reviewed_by: isAdmin ? (profile?.id || null) : null,
+          reviewed_at: isAdmin ? new Date().toISOString() : null,
+          rejection_reason: null,
+          created_by: profile?.id || 'usr-mgr1',
+          creator_name: profile?.full_name || 'দায়িত্বপ্রাপ্ত ম্যানেজার',
+          reviewer_name: isAdmin ? (profile?.full_name || 'সুপারএডমিন') : null,
           created_at: new Date().toISOString(),
         }
 
@@ -643,6 +681,8 @@ export function useRecordTransferMutation() {
           success: true,
           transfer: newTransfer,
           transfer_number: transferNo,
+          status,
+          requires_approval: status === 'PENDING',
         }
       }
 
@@ -665,6 +705,91 @@ export function useRecordTransferMutation() {
       queryClient.invalidateQueries({ queryKey: ['account-transfers'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['system_notifications'] })
+    },
+  })
+}
+
+export interface ReviewTransferInput {
+  transferId: string
+  status: 'APPROVED' | 'REJECTED'
+  rejectionReason?: string
+}
+
+export function useReviewTransferMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: ReviewTransferInput) => {
+      if (input.status === 'REJECTED' && !input.rejectionReason?.trim()) {
+        throw new Error('ট্রান্সফার প্রত্যাখ্যানের জন্য সুনির্দিষ্ট কারণ উল্লেখ করা বাধ্যতামূলক।')
+      }
+
+      if (!isSupabaseConfigured) {
+        const profile = useAuthStore.getState().profile
+        const isAdmin = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN'
+        if (!isAdmin) {
+          throw new Error('শুধুমাত্র সুপারএডমিন বা এডমিন টাকা রিসিভ অনুমোদন বা প্রত্যাখ্যান করতে পারবেন।')
+        }
+
+        const idx = MOCK_TRANSFERS.findIndex((t) => t.id === input.transferId)
+        if (idx === -1) throw new Error('ট্রান্সফার রেকর্ড পাওয়া যায়নি।')
+        const trf = MOCK_TRANSFERS[idx]
+        if (trf.status !== 'PENDING') {
+          throw new Error('এই ট্রান্সফারটি ইতিমধ্যেই প্রক্রিয়াকরণ করা হয়েছে।')
+        }
+
+        if (input.status === 'APPROVED') {
+          const allAccounts = getStoredFinancialAccounts()
+          const fromAcc = allAccounts.find((a) => a.id === trf.from_account_id) || MOCK_ACCOUNTS.find((a) => a.id === trf.from_account_id)
+          const toAcc = allAccounts.find((a) => a.id === trf.to_account_id) || MOCK_ACCOUNTS.find((a) => a.id === trf.to_account_id)
+
+          if (!fromAcc || !toAcc) throw new Error('সংশ্লিষ্ট একাউন্ট পাওয়া যায়নি।')
+          if (fromAcc.current_balance < trf.amount) {
+            throw new Error(`উৎস একাউন্টে পর্যাপ্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAcc.current_balance}`)
+          }
+
+          fromAcc.current_balance -= trf.amount
+          toAcc.current_balance += trf.amount
+          saveStoredFinancialAccounts(allAccounts)
+        }
+
+        MOCK_TRANSFERS[idx] = {
+          ...trf,
+          status: input.status,
+          reviewed_by: profile?.id || 'usr-admin1',
+          reviewed_at: new Date().toISOString(),
+          reviewer_name: profile?.full_name || 'সুপারএডমিন',
+          rejection_reason: input.status === 'REJECTED' ? input.rejectionReason?.trim() || null : null,
+        }
+
+        return {
+          success: true,
+          transfer_id: trf.id,
+          transfer_number: trf.transfer_number,
+          status: input.status,
+        }
+      }
+
+      const { data, error } = await supabase.rpc('fn_review_account_transfer', {
+        p_transfer_id: input.transferId,
+        p_status: input.status,
+        p_rejection_reason: input.rejectionReason?.trim() || null,
+      })
+
+      if (error) {
+        throw new Error(error.message || 'ট্রান্সফার অনুমোদন/প্রত্যাখ্যান করতে ব্যর্থ হয়েছে।')
+      }
+
+      return data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account-transfers'] })
+      queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['system_notifications'] })
     },
   })
 }

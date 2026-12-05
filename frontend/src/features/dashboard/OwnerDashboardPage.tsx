@@ -29,6 +29,9 @@ import BackupHealthWidget from './components/BackupHealthWidget'
 import PendingExpensesApprovalCard, {
   canViewPendingExpenseApprovalCard,
 } from './components/PendingExpensesApprovalCard'
+import PendingTransfersApprovalCard, {
+  canViewPendingTransferApprovalCard,
+} from './components/PendingTransfersApprovalCard'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 import { useBoarders, type BoarderWithRelations } from '@/features/boarders/api/useBoarders'
 import ApplicantReviewModal from '@/features/boarders/components/ApplicantReviewModal'
@@ -54,6 +57,7 @@ export const OwnerDashboardPage: React.FC = () => {
     profile?.role === 'ADMIN' ||
     profile?.role === 'AUDITOR'
   const canReviewPendingExpenses = canViewPendingExpenseApprovalCard(profile?.role)
+  const canReviewPendingTransfers = canViewPendingTransferApprovalCard(profile?.role)
 
   // Dedicated Financial Month Filter (Controls Rent Revenue & NOI cards)
   const currentDhakaMonthStr = () => {
@@ -114,7 +118,7 @@ export const OwnerDashboardPage: React.FC = () => {
     refetch: refetchPendingExpenses,
   } = useExpenses({ status: 'PENDING' }, { enabled: canReviewPendingExpenses })
   const { data: incomes = [] } = useIncomes()
-  const { data: transfers = [] } = useAccountTransfers()
+  const { data: transfers = [], refetch: refetchTransfers } = useAccountTransfers()
   const { data: usersList = [] } = useUsersList()
 
   const managerUsers = useMemo(() => {
@@ -176,8 +180,9 @@ export const OwnerDashboardPage: React.FC = () => {
       })
     })
 
-    // 4. Internal Transfers
+    // 4. Internal Transfers (Only Approved transfers affect ledger & balances)
     transfers.forEach((trf: any) => {
+      if (trf.status === 'PENDING' || trf.status === 'REJECTED') return
       if (visibleAccountIds.has(trf.from_account_id)) {
         list.push({
           accountId: trf.from_account_id,
@@ -369,6 +374,9 @@ export const OwnerDashboardPage: React.FC = () => {
                 if (canReviewPendingExpenses) {
                   refetchPendingExpenses()
                 }
+                if (canReviewPendingTransfers) {
+                  refetchTransfers()
+                }
               }}
               disabled={isRefetching}
               className="p-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition-colors"
@@ -531,6 +539,19 @@ export const OwnerDashboardPage: React.FC = () => {
           expenses={pendingExpenses}
           onReviewed={() => {
             refetchPendingExpenses()
+            refetchAccounts()
+            refetch()
+          }}
+        />
+      )}
+
+      {/* Pending Account Transfers Receive Approval Section (SUPER_ADMIN & ADMIN only) */}
+      {canReviewPendingTransfers && (
+        <PendingTransfersApprovalCard
+          userRole={profile?.role}
+          transfers={transfers}
+          onReviewed={() => {
+            refetchTransfers()
             refetchAccounts()
             refetch()
           }}

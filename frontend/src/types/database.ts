@@ -251,12 +251,17 @@ export interface AccountTransfer {
   transfer_date: string
   reference?: string | null
   remarks?: string | null
+  status?: ApprovalStatus
+  reviewed_by?: string | null
+  reviewed_at?: string | null
+  rejection_reason?: string | null
   created_by: string
   created_at: string
   // Optional expanded relations
   from_account?: FinancialAccount
   to_account?: FinancialAccount
   creator?: Profile
+  reviewer?: Profile | null
 }
 
 export interface BoarderCharge {
