@@ -42,6 +42,7 @@ import {
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { useCurrentBoarder, pickFlatAssignedManagers, type FlatManagerContact } from '@/features/boarders/api/useCurrentBoarder'
 import { getStoredReceipts, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
+import { decomposeReceiptAmounts, isDepositChargeRecord } from '@/utils/receiptClassification'
 import { ReceiptPrintView } from '@/features/billing/components/ReceiptPrintView'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { BookGuestMealModal } from '@/features/meals/components/BookGuestMealModal'
@@ -241,11 +242,23 @@ export const BoarderDashboardPage: React.FC = () => {
       }
       const { data, error } = await supabase
         .from('receipts')
-        .select('id, receipt_number, receipt_date, amount, payment_method, is_void, transaction_reference')
+        .select('id, receipt_number, receipt_date, amount, payment_method, is_void, transaction_reference, remarks, receipt_items(id, head_code, head_name, amount, description)')
         .eq('boarder_id', activeBoarderId!)
         .eq('is_void', false)
         .order('receipt_date', { ascending: false })
-        .limit(10)
+        .limit(50)
+      if (error && error.message?.includes('receipt_items')) {
+        const fallback = await supabase
+          .from('receipts')
+          .select('id, receipt_number, receipt_date, amount, payment_method, is_void, transaction_reference, remarks')
+          .eq('boarder_id', activeBoarderId!)
+          .eq('is_void', false)
+          .order('receipt_date', { ascending: false })
+          .limit(50)
+        if (!fallback.error && fallback.data) {
+          return fallback.data
+        }
+      }
       if (error) {
         console.warn('boarder receipts query error:', error.message)
         return getStoredReceipts().filter((r) => !r.is_void && (!activeBoarderId || r.boarder_id === activeBoarderId))
@@ -268,10 +281,29 @@ export const BoarderDashboardPage: React.FC = () => {
     setIsReceiptModalOpen(true)
   }
 
-  // Calculate live financial summary (zero if clean/no charges in DB)
-  const totalBilled = sanitizedBoarderCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
-  const totalPaidCharges = sanitizedBoarderCharges.reduce((sum, c) => sum + (Number(c.paid_amount) || 0), 0)
-  const totalReceipts = boarderReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+  // Calculate live operational billing summary (strictly exclude Security Deposit & Opening Deposit reserves)
+  const regularBoarderCharges = React.useMemo(
+    () => sanitizedBoarderCharges.filter((c) => !isDepositChargeRecord(c)),
+    [sanitizedBoarderCharges]
+  )
+
+  const operationalBoarderReceipts = React.useMemo(
+    () =>
+      boarderReceipts
+        .filter((r: any) => {
+          const b = decomposeReceiptAmounts(r)
+          return !b.isPureDepositReceipt && (b.regularAmount + b.adjustmentAmount > 0)
+        })
+        .slice(0, 10),
+    [boarderReceipts]
+  )
+
+  const totalBilled = regularBoarderCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  const totalPaidCharges = regularBoarderCharges.reduce((sum, c) => sum + (Number(c.paid_amount) || 0), 0)
+  const totalReceipts = boarderReceipts.reduce((sum, r: any) => {
+    const b = decomposeReceiptAmounts(r)
+    return sum + b.regularAmount + b.adjustmentAmount
+  }, 0)
   const totalPaid = Math.max(totalReceipts, totalPaidCharges)
   const outstandingDue = Math.max(0, totalBilled - totalPaid)
   const advanceBalance = Math.max(0, totalPaid - totalBilled)
@@ -1009,14 +1041,17 @@ export const BoarderDashboardPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {boarderReceipts.length === 0 ? (
+                {operationalBoarderReceipts.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-slate-500">
                       কোনো পরিশোধিত মানি রিসিপ্ট পাওয়া যায়নি।
                     </td>
                   </tr>
                 ) : (
-                  boarderReceipts.map((rec: any) => (
+                  operationalBoarderReceipts.map((rec: any) => {
+                    const breakdown = decomposeReceiptAmounts(rec)
+                    const displayAmt = breakdown.regularAmount + breakdown.adjustmentAmount || Number(rec.amount) || 0
+                    return (
                     <tr key={rec.id} className="hover:bg-slate-800/30 transition-colors">
                       <td className="py-3 px-3 font-mono font-bold text-emerald-400">
                         {rec.receipt_number}
@@ -1025,13 +1060,15 @@ export const BoarderDashboardPage: React.FC = () => {
                         {formatDateBn(rec.receipt_date)}
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-bold text-white">
-                        {formatCurrencyBn(rec.amount)}
+                        {formatCurrencyBn(displayAmt)}
                       </td>
                       <td className="py-3 px-3 text-center text-slate-400">
                         {rec.payment_method === 'CASH'
                           ? 'নগদ ক্যাশ (Cash)'
                           : rec.payment_method === 'MFS'
                           ? 'মোবাইল ব্যাংকিং (MFS)'
+                          : rec.payment_method === 'ADJUSTMENT'
+                          ? 'জামানত সমন্বয়'
                           : 'ব্যাংক ট্রান্সফার'}
                       </td>
                       <td className="py-3 px-3 text-center">
@@ -1049,7 +1086,8 @@ export const BoarderDashboardPage: React.FC = () => {
                         </button>
                       </td>
                     </tr>
-                  ))
+                    )
+                  })
                 )}
               </tbody>
             </table>

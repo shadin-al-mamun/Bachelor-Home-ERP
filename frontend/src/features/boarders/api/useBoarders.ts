@@ -4,6 +4,7 @@ import type { Boarder, BoarderStatus, AllocationStatus, AllocationHistory, Board
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { filterBoardersForManager } from '@/utils/managerScoping'
 import { getDhakaTodayStr } from '@/utils/date'
+import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
 
 export interface BoarderWithRelations extends Boarder {
   active_allocation?: {
@@ -1749,50 +1750,34 @@ export function useBoarder(id?: string) {
       // Fetch non-void receipts to calculate accurate totalPaid, advance credit, and security deposit
       let boarderReceipts: any[] = []
       try {
-        const { data: recData } = await supabase
+        const { data: recData, error: recErr } = await supabase
           .from('receipts')
-          .select('id, amount, is_void, payment_method, remarks, transaction_reference')
+          .select('id, amount, is_void, payment_method, remarks, transaction_reference, receipt_items(id, head_code, head_name, amount, description)')
           .eq('boarder_id', data.id)
           .eq('is_void', false)
-        boarderReceipts = recData || []
+        if (!recErr && recData) {
+          boarderReceipts = recData
+        } else {
+          const { data: fallbackRec } = await supabase
+            .from('receipts')
+            .select('id, amount, is_void, payment_method, remarks, transaction_reference')
+            .eq('boarder_id', data.id)
+            .eq('is_void', false)
+          boarderReceipts = fallbackRec || []
+        }
       } catch (err) {
         console.warn('Error fetching boarder receipts in useBoarder:', err)
       }
 
-      // Filter operating receipts vs security deposit receipts
-      const operatingReceipts = boarderReceipts.filter(
-        (r: any) =>
-          !r.remarks?.includes('[SECURITY_DEPOSIT]') &&
-          !r.transaction_reference?.includes('[SECURITY_DEPOSIT]') &&
-          !r.remarks?.includes('[OPENING_DEPOSIT]') &&
-          !r.transaction_reference?.includes('[OPENING_DEPOSIT]') &&
-          !r.remarks?.includes('[OFFLINE_DEPOSIT]') &&
-          !r.transaction_reference?.includes('[OFFLINE_DEPOSIT]')
-      )
-      const totalReceipts = operatingReceipts.reduce((acc: number, r: any) => acc + Number(r.amount || 0), 0)
-
+      // Filter operating receipts vs security deposit receipts using exact line-item & tag breakdown
+      let totalReceipts = 0
       let depositPaid = 0
       let depositAdjusted = 0
       boarderReceipts.forEach((r: any) => {
-        const isDep =
-          r.remarks?.includes('[SECURITY_DEPOSIT]') ||
-          r.transaction_reference?.includes('[SECURITY_DEPOSIT]') ||
-          r.remarks?.includes('[OPENING_DEPOSIT]') ||
-          r.transaction_reference?.includes('[OPENING_DEPOSIT]') ||
-          r.remarks?.includes('জামানত সংগ্রহ') ||
-          r.transaction_reference?.includes('জামানত সংগ্রহ') ||
-          r.remarks?.includes('সিকিউরিটি জামানত')
-
-        const isAdj =
-          (r.payment_method === 'ADJUSTMENT' &&
-            !r.remarks?.includes('[OPENING_DEPOSIT]') &&
-            !r.transaction_reference?.includes('[OPENING_DEPOSIT]')) ||
-          r.remarks?.includes('[DEPOSIT_ADJUSTMENT]') ||
-          r.transaction_reference?.includes('[DEPOSIT_ADJUSTMENT]') ||
-          r.remarks?.includes('জামানত থেকে সমন্বয়')
-
-        if (isAdj) depositAdjusted += Number(r.amount || 0)
-        else if (isDep) depositPaid += Number(r.amount || 0)
+        const b = decomposeReceiptAmounts(r)
+        totalReceipts += b.regularAmount + b.adjustmentAmount
+        depositPaid += b.depositAmount
+        depositAdjusted += b.adjustmentAmount
       })
       const depositHeld = Math.max(0, depositPaid - depositAdjusted)
       const rawCharges = data.charges || []

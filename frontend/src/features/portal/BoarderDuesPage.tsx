@@ -20,6 +20,7 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import { useBrandingStore } from '@/app/store/useBrandingStore'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useReceipts, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
+import { decomposeReceiptAmounts, isDepositChargeRecord } from '@/utils/receiptClassification'
 import { ReceiptPrintView } from '@/features/billing/components/ReceiptPrintView'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { useCurrentBoarder } from '@/features/boarders/api/useCurrentBoarder'
@@ -270,82 +271,14 @@ export const BoarderDuesPage: React.FC = () => {
     healDatabase().catch((err) => console.warn('Auto-heal DB error:', err))
   }, [charges, allReceipts])
 
-  // Helper functions to identify Security Deposit vs Regular Monthly Operations
-  const isDepositItem = (item: any) => {
-    return (
-      item.head_code === 'SECURITY_DEPOSIT' ||
-      item.head_name?.includes('জামানত') ||
-      item.description?.includes('জামানত') ||
-      item.head_name?.includes('[SECURITY_DEPOSIT]') ||
-      item.description?.includes('[SECURITY_DEPOSIT]')
-    )
-  }
-
-  const isDepositAdjustment = (r: ExtendedReceipt) => {
-    if (
-      r.payment_method === 'ADJUSTMENT' &&
-      !r.remarks?.includes('[OPENING_DEPOSIT]') &&
-      !r.transaction_reference?.includes('[OPENING_DEPOSIT]')
-    ) {
-      return true
-    }
-    if (r.remarks?.includes('[DEPOSIT_ADJUSTMENT]') || r.transaction_reference?.includes('[DEPOSIT_ADJUSTMENT]')) return true
-    if (r.remarks?.includes('জামানত থেকে সমন্বয়') || r.transaction_reference?.includes('জামানত থেকে সমন্বয়')) return true
-    return false
-  }
-
   // Decompose a receipt into exact item-level breakdown (Security Deposit vs Regular Operations vs Adjustments)
-  const getReceiptBreakdown = (r: ExtendedReceipt) => {
-    const totalAmount = Number(r.amount) || 0
-    if (r.is_void) {
-      return { depositAmount: 0, adjustmentAmount: 0, regularAmount: 0 }
-    }
+  const getReceiptBreakdown = React.useCallback((r: ExtendedReceipt) => {
+    return decomposeReceiptAmounts(r)
+  }, [])
 
-    if (isDepositAdjustment(r)) {
-      return { depositAmount: 0, adjustmentAmount: totalAmount, regularAmount: 0 }
-    }
-
-    // If receipt has explicit line items (receipt_items), calculate exact item-by-item breakdown
-    if (r.items && r.items.length > 0) {
-      let depositAmt = 0
-      let regularAmt = 0
-      r.items.forEach((it) => {
-        const itemVal = Number(it.amount) || 0
-        if (isDepositItem(it)) {
-          depositAmt += itemVal
-        } else {
-          regularAmt += itemVal
-        }
-      })
-
-      return {
-        depositAmount: depositAmt,
-        adjustmentAmount: 0,
-        regularAmount: regularAmt,
-      }
-    }
-
-    // Fallback for legacy receipts without receipt_items
-    const isLegacyDeposit =
-      r.remarks?.includes('জামানত সংগ্রহ') ||
-      r.remarks?.includes('সিকিউরিটি জামানত') ||
-      r.remarks?.includes('[SECURITY_DEPOSIT]') ||
-      r.transaction_reference?.includes('জামানত সংগ্রহ') ||
-      r.transaction_reference?.includes('সিকিউরিটি জামানত') ||
-      r.transaction_reference?.includes('[SECURITY_DEPOSIT]')
-
-    if (isLegacyDeposit) {
-      return { depositAmount: totalAmount, adjustmentAmount: 0, regularAmount: 0 }
-    }
-
-    return { depositAmount: 0, adjustmentAmount: 0, regularAmount: totalAmount }
-  }
-
-  const isDepositCharge = (c: BoarderCharge) => {
-    if (c.charge_type === 'SECURITY_DEPOSIT') return true
-    if (c.description?.includes('[SECURITY_DEPOSIT]') || c.description?.includes('জামানত সংগ্রহ') || c.description?.includes('সিকিউরিটি জামানত')) return true
-    return false
-  }
+  const isDepositCharge = React.useCallback((c: BoarderCharge) => {
+    return isDepositChargeRecord(c)
+  }, [])
 
   // Security Deposit Reserve calculation (Intact custody vs Adjustments)
   const depositStats = React.useMemo(() => {
@@ -543,53 +476,67 @@ export const BoarderDuesPage: React.FC = () => {
   const isAllMonths = selectedMonth === 'ALL'
   const selectedMonthLabel = isAllMonths ? 'সব মাস' : formatYearMonthBn(selectedMonth)
 
-  // Lifetime metrics (authoritative cash ledger across all time)
-  // Grand total of ALL charges generated across all time (including security deposit, rent, meal, utility)
+  // Regular operational charges & receipts (strictly isolate Security Deposit reserves from regular bill metrics)
+  const regularCharges = React.useMemo(
+    () => reconciledCharges.filter((c) => !isDepositCharge(c)),
+    [reconciledCharges, isDepositCharge]
+  )
+
+  const operationalReceiptsList = React.useMemo(
+    () =>
+      allReceipts.filter((r) => {
+        const b = getReceiptBreakdown(r)
+        return !b.isPureDepositReceipt && (b.regularAmount + b.adjustmentAmount > 0)
+      }),
+    [allReceipts, getReceiptBreakdown]
+  )
+
+  const depositReserveReceiptsList = React.useMemo(
+    () => allReceipts.filter((r) => getReceiptBreakdown(r).depositAmount > 0),
+    [allReceipts, getReceiptBreakdown]
+  )
+
+  // Lifetime metrics (authoritative operational cash ledger across all time)
   const totalLifetimeCharges = React.useMemo(() => {
-    return reconciledCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
-  }, [reconciledCharges])
+    return regularCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
+  }, [regularCharges])
 
-  // Grand total of ALL receipts collected across all time
-  const totalLifetimeReceipts = React.useMemo(() => {
-    return allReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
-  }, [allReceipts])
-
-  const totalLifetimePaidCharges = React.useMemo(() => {
-    return reconciledCharges.reduce((sum, c) => sum + (Number(c.paid_amount) || 0), 0)
-  }, [reconciledCharges])
-
-  const totalLifetimePaid = totalLifetimeReceipts > 0 ? totalLifetimeReceipts : totalLifetimePaidCharges
-
-  // Authoritative total due across all charges
-  const outstandingDue = React.useMemo(() => {
-    return reconciledCharges.reduce((sum, c) => sum + (Number(c.due_amount) || 0), 0)
-  }, [reconciledCharges])
-
-  // Regular operational surplus advance balance (if operational cash exceeds regular charges)
-  const regularCharges = React.useMemo(() => reconciledCharges.filter((c) => !isDepositCharge(c)), [reconciledCharges])
-  const totalRegularBilled = regularCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
   const totalOperationalReceipts = React.useMemo(() => {
     return allReceipts.reduce((sum, r) => {
       const b = getReceiptBreakdown(r)
       return sum + b.regularAmount + b.adjustmentAmount
     }, 0)
-  }, [allReceipts])
+  }, [allReceipts, getReceiptBreakdown])
+
+  const totalLifetimePaidCharges = React.useMemo(() => {
+    return regularCharges.reduce((sum, c) => sum + (Number(c.paid_amount) || 0), 0)
+  }, [regularCharges])
+
+  const totalLifetimePaid = totalOperationalReceipts > 0 ? totalOperationalReceipts : totalLifetimePaidCharges
+
+  // Authoritative total due across regular operational charges
+  const outstandingDue = React.useMemo(() => {
+    return regularCharges.reduce((sum, c) => sum + (Number(c.due_amount) || 0), 0)
+  }, [regularCharges])
+
+  // Regular operational surplus advance balance (if operational cash exceeds regular charges)
+  const totalRegularBilled = totalLifetimeCharges
   const advanceBalance = Math.max(0, totalOperationalReceipts - totalRegularBilled)
 
   // Filtered charges for selected month or all time
   const monthChargesList = React.useMemo(() => {
-    if (isAllMonths) return reconciledCharges
-    return reconciledCharges.filter((c) => c.billing_month?.startsWith(selectedMonth))
-  }, [reconciledCharges, isAllMonths, selectedMonth])
+    if (isAllMonths) return regularCharges
+    return regularCharges.filter((c) => c.billing_month?.startsWith(selectedMonth))
+  }, [regularCharges, isAllMonths, selectedMonth])
 
-  // Filtered receipts for selected month or all time
+  // Filtered operational receipts for selected month or all time
   const monthReceiptsList = React.useMemo(() => {
-    if (isAllMonths) return allReceipts
-    return allReceipts.filter((r) => {
+    if (isAllMonths) return operationalReceiptsList
+    return operationalReceiptsList.filter((r) => {
       const d = r.receipt_date || r.created_at || ''
       return d.startsWith(selectedMonth)
     })
-  }, [allReceipts, isAllMonths, selectedMonth])
+  }, [operationalReceiptsList, isAllMonths, selectedMonth])
 
   // Display metrics according to active month view
   const displayBilled = isAllMonths
@@ -597,7 +544,10 @@ export const BoarderDuesPage: React.FC = () => {
     : monthChargesList.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
 
   const monthPaidCharges = monthChargesList.reduce((sum, c) => sum + (Number(c.paid_amount) || 0), 0)
-  const monthReceiptsTotal = monthReceiptsList.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+  const monthReceiptsTotal = monthReceiptsList.reduce((sum, r) => {
+    const b = getReceiptBreakdown(r)
+    return sum + b.regularAmount + b.adjustmentAmount
+  }, 0)
   const displayPaid = isAllMonths
     ? totalLifetimePaid
     : monthReceiptsTotal > 0
@@ -668,7 +618,19 @@ export const BoarderDuesPage: React.FC = () => {
     }
   }
 
-  const getPaymentMethodBadge = (method: string) => {
+  const getPaymentMethodBadge = (method: string, receipt?: ExtendedReceipt) => {
+    const isOpening =
+      receipt?.remarks?.includes('[OPENING_DEPOSIT]') ||
+      receipt?.transaction_reference?.includes('[OPENING_DEPOSIT]') ||
+      receipt?.remarks?.includes('[OFFLINE_DEPOSIT]') ||
+      receipt?.transaction_reference?.includes('[OFFLINE_DEPOSIT]')
+    if (isOpening) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/10 text-teal-300 border border-teal-500/30">
+          <ShieldCheck className="w-3 h-3" /> প্রারম্ভিক জামানত রিজার্ভ
+        </span>
+      )
+    }
     switch (method) {
       case 'CASH':
         return <span className="text-emerald-400 font-medium">নগদ ক্যাশ (Cash)</span>
@@ -854,12 +816,12 @@ export const BoarderDuesPage: React.FC = () => {
           <div className="text-[11px] text-slate-400 flex items-center justify-between gap-1 flex-wrap">
             <span>
               {isAllMonths
-                ? `${allReceipts.length} টি মানি রিসিপ্ট ভাউচার`
+                ? `${operationalReceiptsList.length} টি মানি রিসিপ্ট ভাউচার`
                 : monthReceiptsList.length > 0
                   ? `${monthReceiptsList.length} টি মানি রিসিপ্ট`
                   : displayPaid > 0
                     ? 'বিল বাবদ পরিশোধ সমন্বয়'
-                    : 'এই মাসে কোনো জমা নেই'}
+                    : 'এই মাসে কোনো বিল পরিশোধ নেই'}
             </span>
             {!isAllMonths && totalLifetimePaid > displayPaid && (
               <span className="text-[10px] text-slate-500 font-mono">
@@ -920,11 +882,11 @@ export const BoarderDuesPage: React.FC = () => {
             {formatCurrencyBn(displayBilled)}
           </div>
           <div className="text-[11px] text-slate-400 flex items-center justify-between gap-1 flex-wrap">
-            <span>
-              {isAllMonths
-                ? `${reconciledCharges.length} টি ধার্যকৃত বিলের মোট অংক`
-                : `${monthChargesList.length} টি খাতের ধার্যকৃত বিল`}
-            </span>
+              <span>
+                {isAllMonths
+                  ? `${regularCharges.length} টি ধার্যকৃত বিলের মোট অংক`
+                  : `${monthChargesList.length} টি খাতের ধার্যকৃত বিল`}
+              </span>
             {!isAllMonths && totalLifetimeCharges > displayBilled && (
               <span className="text-[10px] text-slate-500 font-mono">
                 মোট: {formatCurrencyBn(totalLifetimeCharges)}
@@ -976,7 +938,7 @@ export const BoarderDuesPage: React.FC = () => {
                 }`}
             >
               <ReceiptIcon className="w-4 h-4" />
-              পরিশোধিত মানি রিসিপ্ট ({allReceipts.length})
+              পরিশোধিত মানি রিসিপ্ট ({operationalReceiptsList.length})
             </button>
           </div>
 
@@ -1131,10 +1093,10 @@ export const BoarderDuesPage: React.FC = () => {
         {/* Tab 2: Receipts Table */}
         {activeTab === 'receipts' && (
           <div className="space-y-4">
-            {!isAllMonths && monthReceiptsList.length === 0 && allReceipts.length > 0 && (
+            {!isAllMonths && monthReceiptsList.length === 0 && operationalReceiptsList.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span>
-                  {selectedMonthLabel}-এ সরাসরি কোনো আলাদা রিসিপ্ট পাওয়া যায়নি; আপনার সর্বমোট পরিশোধিত রিসিপ্টগুলো নিচে প্রদর্শিত হচ্ছে:
+                  {selectedMonthLabel}-এ সরাসরি কোনো আলাদা বিল রিসিপ্ট পাওয়া যায়নি; আপনার সর্বমোট পরিশোধিত বিল রিসিপ্টগুলো নিচে প্রদর্শিত হচ্ছে:
                 </span>
                 <button
                   type="button"
@@ -1168,20 +1130,23 @@ export const BoarderDuesPage: React.FC = () => {
                         </div>
                       </td>
                     </tr>
-                  ) : allReceipts.length === 0 ? (
+                  ) : operationalReceiptsList.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-12 text-center text-slate-500">
                         <div className="max-w-xs mx-auto space-y-2">
                           <ReceiptIcon className="w-8 h-8 text-slate-600 mx-auto" />
-                          <p className="font-medium text-slate-400">কোনো পরিশোধিত মানি রিসিপ্ট পাওয়া যায়নি।</p>
+                          <p className="font-medium text-slate-400">কোনো পরিশোধিত মাসিক বিল মানি রিসিপ্ট পাওয়া যায়নি।</p>
                           <p className="text-[11px] text-slate-500">
-                            ম্যানেজার আপনার পেমেন্ট গ্রহণ করে সিস্টেমে এন্ট্রি দিলে এখানে মানি রিসিপ্ট দেখতে ও ডাউনলোড করতে পারবেন।
+                            ম্যানেজার আপনার ভাড়া বা খাবার বিল গ্রহণ করে সিস্টেমে এন্ট্রি দিলে এখানে মানি রিসিপ্ট দেখতে ও ডাউনলোড করতে পারবেন।
                           </p>
                         </div>
                       </td>
                     </tr>
                   ) : (
-                    ((isAllMonths || monthReceiptsList.length > 0) ? monthReceiptsList : allReceipts).map((rec) => (
+                    ((isAllMonths || monthReceiptsList.length > 0) ? monthReceiptsList : operationalReceiptsList).map((rec) => {
+                      const breakdown = getReceiptBreakdown(rec)
+                      const operationalAmt = breakdown.regularAmount + breakdown.adjustmentAmount || Number(rec.amount) || 0
+                      return (
                       <tr key={rec.id} className="hover:bg-slate-800/30 transition-colors">
                         <td className="py-3.5 px-3 font-mono font-bold text-emerald-400 whitespace-nowrap">
                           {rec.receipt_number}
@@ -1190,10 +1155,10 @@ export const BoarderDuesPage: React.FC = () => {
                           {formatDateBn(rec.receipt_date)}
                         </td>
                         <td className="py-3.5 px-3 text-right font-mono font-bold text-white whitespace-nowrap">
-                          {formatCurrencyBn(rec.amount)}
+                          {formatCurrencyBn(operationalAmt)}
                         </td>
                         <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                          {getPaymentMethodBadge(rec.payment_method)}
+                          {getPaymentMethodBadge(rec.payment_method, rec)}
                         </td>
                         <td className="py-3.5 px-3 text-slate-400 max-w-xs truncate">
                           {rec.transaction_reference || rec.remarks || '-'}
@@ -1218,11 +1183,72 @@ export const BoarderDuesPage: React.FC = () => {
                           </button>
                         </td>
                       </tr>
-                    ))
+                      )
+                    })
                   )}
                 </tbody>
               </table>
             </div>
+
+            {/* Dedicated Security Deposit & Opening Reserve Receipts (kept strictly separate from monthly bill payments) */}
+            {depositReserveReceiptsList.length > 0 && (
+              <div className="mt-4 p-4 rounded-2xl bg-teal-950/20 border border-teal-500/25 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-teal-400 shrink-0" />
+                    <h4 className="text-xs font-bold text-teal-300">
+                      সংরক্ষিত জামানত ও প্রারম্ভিক রিজার্ভ রেকর্ড ({depositReserveReceiptsList.length}টি)
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-teal-200/75">
+                    এটি মাসিক বিল পরিশোধ নয় — আপনার হোস্টেল ছাড়ার সময় সমন্বয়যোগ্য জামানত রিজার্ভ।
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-950/80 text-slate-400 text-[10px] uppercase tracking-wider border-b border-slate-800">
+                      <tr>
+                        <th className="py-2 px-3">রেফারেন্স নং</th>
+                        <th className="py-2 px-3">তারিখ</th>
+                        <th className="py-2 px-3 text-right">জামানতের পরিমাণ</th>
+                        <th className="py-2 px-3 text-center">ধরন</th>
+                        <th className="py-2 px-3 text-right">বিবরণ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/50">
+                      {depositReserveReceiptsList.map((rec) => {
+                        const depAmt = getReceiptBreakdown(rec).depositAmount || Number(rec.amount) || 0
+                        return (
+                          <tr key={`dep-${rec.id}`} className="hover:bg-slate-900/40">
+                            <td className="py-2.5 px-3 font-mono font-semibold text-teal-300 whitespace-nowrap">
+                              {rec.receipt_number}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                              {formatDateBn(rec.receipt_date)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-teal-400 whitespace-nowrap">
+                              {formatCurrencyBn(depAmt)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                              {getPaymentMethodBadge(rec.payment_method, rec)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                onClick={() => handleOpenReceipt(rec)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500/10 text-teal-300 hover:bg-teal-500/20 border border-teal-500/25 text-[11px] font-semibold"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>দেখুন</span>
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

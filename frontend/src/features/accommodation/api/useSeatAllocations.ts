@@ -367,7 +367,7 @@ export function useAllocateSeatMutation() {
               await supabase.rpc('fn_record_unified_collection', {
                 p_boarder_id: effectiveBoarderId,
                 p_destination_account_id: destinationAccountId,
-                p_payment_method: 'CASH',
+                p_payment_method: 'ADJUSTMENT',
                 p_items: [
                   {
                     head_code: 'SECURITY_DEPOSIT',

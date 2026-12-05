@@ -79,7 +79,7 @@ export function useCurrentBoarder() {
       try {
         const { data } = await supabase
           .from('allocations')
-          .select('id, monthly_rent, security_deposit, status, start_date, seat:seats(id, room:rooms(id, flat_id))')
+          .select('id, monthly_rent, security_deposit, status, start_date, seat:seats(id, default_rent, room:rooms(id, flat_id))')
           .eq('boarder_id', activeId!)
           .eq('status', 'ACTIVE')
           .maybeSingle()
@@ -96,6 +96,15 @@ export function useCurrentBoarder() {
 
   if (seatData && seatData.has_active_seat && seatData.boarder_id) {
     const deposit = Number(activeAlloc?.security_deposit ?? matchedFromList?.security_deposit ?? 0)
+    const allocRent = activeAlloc?.monthly_rent
+    const isFreeStaffAlloc = allocRent !== undefined && allocRent !== null && Number(allocRent) === 0
+    const seatDefaultRent = Number((activeAlloc as any)?.seat?.default_rent || 0)
+    const resolvedRent = isFreeStaffAlloc
+      ? 0
+      : seatDefaultRent > 0
+      ? seatDefaultRent
+      : Number(seatData.monthly_rent || allocRent || matchedFromList?.monthly_rent || 0)
+
     currentBoarder = {
       id: seatData.boarder_id,
       user_id: profile?.id,
@@ -110,7 +119,7 @@ export function useCurrentBoarder() {
       flat_name: seatData.flat_name || '',
       building_name: seatData.building_name || '',
       admission_date: matchedFromList?.admission_date || activeAlloc?.start_date || '',
-      monthly_rent: Number(seatData.monthly_rent || activeAlloc?.monthly_rent || matchedFromList?.monthly_rent || 0),
+      monthly_rent: resolvedRent,
       security_deposit: deposit,
       active_allocation: activeAlloc || (deposit > 0 ? { security_deposit: deposit } : undefined),
       status: (seatData.boarder_status as any) || 'ACTIVE',

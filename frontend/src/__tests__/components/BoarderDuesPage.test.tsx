@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import BoarderPortalDuesPage from '@/features/portal/BoarderDuesPage'
@@ -79,10 +79,12 @@ vi.mock('@/features/boarders/api/useCurrentBoarder', () => ({
   }),
 }))
 
+let activeMockReceipts: any[] = MOCK_RECEIPTS
+
 // Mock receipts query
 vi.mock('@/features/billing/api/useReceipts', () => ({
   useReceipts: () => ({
-    data: MOCK_RECEIPTS,
+    data: activeMockReceipts,
     isLoading: false,
     refetch: vi.fn(),
   }),
@@ -106,6 +108,10 @@ vi.mock('@/lib/supabaseClient', () => ({
 }))
 
 describe('BoarderDuesPage.test.tsx - Boarder Portal Dues & Receipts', () => {
+  beforeEach(() => {
+    activeMockReceipts = MOCK_RECEIPTS
+  })
+
   const renderComponent = () => {
     const queryClient = new QueryClient({
       defaultOptions: {
@@ -187,5 +193,39 @@ describe('BoarderDuesPage.test.tsx - Boarder Portal Dues & Receipts', () => {
     expect(screen.getByText('সেশনভিত্তিক মিলের বিস্তারিত হিসাব (Meal Sessions Breakdown)')).toBeInTheDocument()
     expect(screen.getByText(/খাবার বিল গণনার নীতি ও সূত্র/)).toBeInTheDocument()
     expect(screen.getByText('গৃহীত নিজস্ব মিল')).toBeInTheDocument()
+  })
+
+  it('isolates [SECURITY_DEPOSIT] [OPENING_DEPOSIT] receipts from regular paid receipts and bill total', () => {
+    activeMockReceipts = [
+      {
+        id: 'rec-dep-1',
+        receipt_number: 'RCT-2612-80064',
+        boarder_id: 'bdr-test-1',
+        boarder_name: 'মোঃ জাহিদ হাসান',
+        boarder_code: 'BDR-2026-4570',
+        amount: 1700,
+        payment_method: 'CASH',
+        transaction_reference: '[SECURITY_DEPOSIT] [OPENING_DEPOSIT]',
+        remarks: '[SECURITY_DEPOSIT] [OPENING_DEPOSIT] অফলাইন প্রারম্ভিক জামানত মাইগ্রেশন',
+        receipt_date: '2026-12-01T10:00:00Z',
+        is_void: false,
+        collector_name: 'ম্যানেজার',
+        account_name: 'হোস্টেল মেইন একাউন্ট',
+        allocations: [],
+      },
+    ]
+
+    renderComponent()
+
+    // Regular receipts tab should report 0 regular bill payment receipts
+    const receiptsTab = screen.getByText(/পরিশোধিত মানি রিসিপ্ট \(0\)/)
+    expect(receiptsTab).toBeInTheDocument()
+
+    fireEvent.click(receiptsTab)
+
+    // Opening deposit should appear in dedicated deposit reserve section, NOT regular bill receipts
+    expect(screen.getByText('সংরক্ষিত জামানত ও প্রারম্ভিক রিজার্ভ রেকর্ড (1টি)')).toBeInTheDocument()
+    expect(screen.getByText('RCT-2612-80064')).toBeInTheDocument()
+    expect(screen.getByText('প্রারম্ভিক জামানত রিজার্ভ')).toBeInTheDocument()
   })
 })

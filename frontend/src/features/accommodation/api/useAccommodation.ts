@@ -870,10 +870,53 @@ export function useUpdateSeat() {
         }
         throw error
       }
+
+      // Keep active non-staff allocations synchronized when seat default_rent changes
+      if (updates.default_rent !== undefined && Number(updates.default_rent) > 0) {
+        try {
+          const { data: activeAllocs } = await supabase
+            .from('allocations')
+            .select('id, monthly_rent, remarks, boarder:boarders(boarder_code)')
+            .eq('seat_id', id)
+            .eq('status', 'ACTIVE')
+
+          const idsToSync = (activeAllocs || [])
+            .filter((a: any) => {
+              const rent = Number(a.monthly_rent) || 0
+              const remarks = String(a.remarks || '')
+              const code = String(a.boarder?.boarder_code || '')
+              const isStaff =
+                rent <= 0 ||
+                remarks.includes('কর্মচারী') ||
+                remarks.includes('স্টাফ') ||
+                remarks.toLowerCase().includes('staff') ||
+                code.startsWith('STF-')
+              return !isStaff && rent !== Number(updates.default_rent)
+            })
+            .map((a: any) => a.id)
+
+          if (idsToSync.length > 0) {
+            await supabase
+              .from('allocations')
+              .update({
+                monthly_rent: Number(updates.default_rent),
+                updated_at: new Date().toISOString(),
+              })
+              .in('id', idsToSync)
+          }
+        } catch (syncErr) {
+          console.warn('Could not sync active allocation monthly_rent on seat update:', syncErr)
+        }
+      }
+
       return data as Seat
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seats'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-seat-status'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-active-allocation'] })
+      queryClient.invalidateQueries({ queryKey: ['meal-boarders'] })
     },
   })
 }
