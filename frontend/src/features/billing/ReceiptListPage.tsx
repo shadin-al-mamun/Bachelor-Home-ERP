@@ -47,6 +47,7 @@ export const ReceiptListPage: React.FC = () => {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VALID' | 'VOID'>('ALL')
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<PaymentMethod | 'ALL'>('ALL')
+  const [showOpeningDeposits, setShowOpeningDeposits] = useState(false)
 
   // Modals state
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(Boolean(initialBoarderId))
@@ -59,10 +60,19 @@ export const ReceiptListPage: React.FC = () => {
     boarderId: initialBoarderId,
   })
 
-  // Exclude offline pre-existing opening deposit migration markers from Official Money Receipts
-  const allReceipts = useMemo(
-    () => rawReceipts.filter((r) => !isOpeningOrOfflineDepositReceipt(r)),
+  const openingDepositReceipts = useMemo(
+    () => rawReceipts.filter((r) => isOpeningOrOfflineDepositReceipt(r)),
     [rawReceipts]
+  )
+
+  // Exclude offline pre-existing opening deposit migration markers from Official Money Receipts by default,
+  // while letting Admins toggle them visible if an accidental opening deposit needs inspection or voiding.
+  const allReceipts = useMemo(
+    () =>
+      showOpeningDeposits
+        ? openingDepositReceipts
+        : rawReceipts.filter((r) => !isOpeningOrOfflineDepositReceipt(r)),
+    [rawReceipts, openingDepositReceipts, showOpeningDeposits]
   )
 
   // Calculations for overview metrics
@@ -101,6 +111,7 @@ export const ReceiptListPage: React.FC = () => {
     CASH: 'নগদ ক্যাশ',
     BANK_TRANSFER: 'ব্যাংক',
     MFS: 'বিকাশ/নগদ',
+    ADJUSTMENT: 'প্রারম্ভিক রিজার্ভ / সমন্বয়',
   }
 
   return (
@@ -299,6 +310,23 @@ export const ReceiptListPage: React.FC = () => {
               <option value="BANK_TRANSFER">ব্যাংক</option>
             </select>
           </div>
+
+          {openingDepositReceipts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowOpeningDeposits((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                showOpeningDeposits
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:border-amber-500/30 hover:text-amber-300'
+              }`}
+              title="সিট বরাদ্দের সময় এন্ট্রিকৃত প্রারম্ভিক জামানত রশিদগুলো দেখুন বা ভুল হলে বাতিল করুন"
+            >
+              {showOpeningDeposits
+                ? 'নিয়মিত মানি রিসিপ্টে ফিরুন'
+                : `প্রারম্ভিক জামানত রিজার্ভ (${openingDepositReceipts.length}টি)`}
+            </button>
+          )}
         </div>
       </div>
 

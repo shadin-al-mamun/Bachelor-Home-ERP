@@ -35,6 +35,9 @@ import { StaffMealControlModal } from '@/features/meals/components/StaffMealCont
 import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
 import { AdminResetPasswordModal } from '@/features/governance/components/AdminResetPasswordModal'
 import { EditChargeModal } from '@/features/billing/components/EditChargeModal'
+import { VoidReceiptModal } from '@/features/billing/components/VoidReceiptModal'
+import type { ExtendedReceipt } from '@/features/billing/api/useReceipts'
+import { isDepositChargeRecord } from '@/utils/receiptClassification'
 import type { BoarderCharge } from '@/types/database'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { isMealManagerRole } from '@/features/meals/api/useMeals'
@@ -68,6 +71,7 @@ export const BoarderDetailPage: React.FC = () => {
   const [isSendNoticeOpen, setIsSendNoticeOpen] = useState(false)
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false)
   const [editingCharge, setEditingCharge] = useState<BoarderCharge | null>(null)
+  const [voidingDepositReceipt, setVoidingDepositReceipt] = useState<ExtendedReceipt | null>(null)
 
   useEffect(() => {
     if (boarder?.nid_document_url) {
@@ -109,6 +113,13 @@ export const BoarderDetailPage: React.FC = () => {
   }
 
   const alloc = boarder.active_allocation
+  const canVoidDepositReceipt = profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN'
+  const unpaidDepositBillDue = (boarder.charges || [])
+    .filter((c) => c.status !== 'VOID' && isDepositChargeRecord(c))
+    .reduce((sum, c) => sum + Number(c.due_amount || 0), 0)
+  const hasRecordedDepositReceipt =
+    Boolean((boarder.deposit_held && boarder.deposit_held > 0) || (boarder.deposit_paid && boarder.deposit_paid > 0))
+  const depositReceiptsList = boarder.deposit_receipts || []
 
   return (
     <div className="p-4 sm:p-8 space-y-6 max-w-7xl mx-auto">
@@ -525,7 +536,15 @@ export const BoarderDetailPage: React.FC = () => {
                   <span className="text-slate-400 text-[11px] flex items-center gap-1.5 flex-wrap">
                     সিকিউরিটি ডিপোজিট: {formatCurrencyBn(alloc.security_deposit)}
                     {Number(alloc.security_deposit) > 0 && (
-                      ((boarder.deposit_held && boarder.deposit_held > 0) || (boarder.deposit_paid && boarder.deposit_paid > 0)) ? (
+                      unpaidDepositBillDue > 0 && hasRecordedDepositReceipt ? (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                          অসামঞ্জস্য: জামানত বিল বকেয়া ({formatCurrencyBn(unpaidDepositBillDue)}) + রশিদ আছে
+                        </span>
+                      ) : unpaidDepositBillDue > 0 ? (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          অনাদায়ী (জামানত বিল বকেয়া)
+                        </span>
+                      ) : hasRecordedDepositReceipt ? (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                           পরিশোধিত (তহবিলে সংরক্ষিত)
                         </span>
@@ -536,6 +555,43 @@ export const BoarderDetailPage: React.FC = () => {
                       )
                     )}
                   </span>
+                  {depositReceiptsList.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-1">
+                      {depositReceiptsList.map((dr: any) => {
+                        const isOpening =
+                          dr.remarks?.includes('[OPENING_DEPOSIT]') ||
+                          dr.transaction_reference?.includes('[OPENING_DEPOSIT]') ||
+                          dr.remarks?.includes('[OFFLINE_DEPOSIT]') ||
+                          dr.transaction_reference?.includes('[OFFLINE_DEPOSIT]')
+                        return (
+                          <div key={dr.id} className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                            <span className="truncate font-mono text-slate-300">
+                              {dr.receipt_number} • {formatCurrencyBn(dr.amount)} {isOpening ? '(প্রারম্ভিক)' : ''}
+                            </span>
+                            {canVoidDepositReceipt && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setVoidingDepositReceipt({
+                                    ...dr,
+                                    boarder_id: boarder.id,
+                                    boarder_name: boarder.full_name,
+                                    boarder_code: boarder.boarder_code,
+                                    collector_name: 'সিস্টেম',
+                                    account_name: 'জামানত হিসাব',
+                                  })
+                                }
+                                className="px-1.5 py-0.5 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold shrink-0 cursor-pointer"
+                                title="ভুলবশত জামানত রশিদ তৈরি হয়ে থাকলে বাতিল করুন"
+                              >
+                                বাতিল
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800">
@@ -682,6 +738,8 @@ export const BoarderDetailPage: React.FC = () => {
                             return 'বিবিধ ইউটিলিটি'
                           case 'ADMISSION_FEE':
                             return 'ভর্তি ফি'
+                          case 'SECURITY_DEPOSIT':
+                            return 'জামানত (Security Deposit)'
                           case 'OTHER':
                             return 'অন্যান্য'
                           default:
@@ -820,6 +878,13 @@ export const BoarderDetailPage: React.FC = () => {
         charge={editingCharge}
         boarderId={boarder.id}
         boarderName={boarder.full_name}
+      />
+
+      {/* Void Accidental Deposit / Opening Receipt Modal */}
+      <VoidReceiptModal
+        isOpen={Boolean(voidingDepositReceipt)}
+        onClose={() => setVoidingDepositReceipt(null)}
+        receipt={voidingDepositReceipt}
       />
     </div>
   )

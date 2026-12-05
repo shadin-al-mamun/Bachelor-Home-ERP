@@ -55,6 +55,7 @@ export interface BoarderWithRelations extends Boarder {
   advance_balance?: number
   deposit_paid?: number
   deposit_held?: number
+  deposit_receipts?: any[]
   meal_summary?: {
     total_meals: number
     estimated_meal_cost: number
@@ -1752,7 +1753,7 @@ export function useBoarder(id?: string) {
       try {
         const { data: recData, error: recErr } = await supabase
           .from('receipts')
-          .select('id, amount, is_void, payment_method, remarks, transaction_reference, receipt_items(id, head_code, head_name, amount, description)')
+          .select('id, receipt_number, receipt_date, amount, is_void, payment_method, remarks, transaction_reference, receipt_items(id, head_code, head_name, amount, description)')
           .eq('boarder_id', data.id)
           .eq('is_void', false)
         if (!recErr && recData) {
@@ -1760,7 +1761,7 @@ export function useBoarder(id?: string) {
         } else {
           const { data: fallbackRec } = await supabase
             .from('receipts')
-            .select('id, amount, is_void, payment_method, remarks, transaction_reference')
+            .select('id, receipt_number, receipt_date, amount, is_void, payment_method, remarks, transaction_reference')
             .eq('boarder_id', data.id)
             .eq('is_void', false)
           boarderReceipts = fallbackRec || []
@@ -1773,11 +1774,15 @@ export function useBoarder(id?: string) {
       let totalReceipts = 0
       let depositPaid = 0
       let depositAdjusted = 0
+      const depositReceipts: any[] = []
       boarderReceipts.forEach((r: any) => {
         const b = decomposeReceiptAmounts(r)
         totalReceipts += b.regularAmount + b.adjustmentAmount
         depositPaid += b.depositAmount
         depositAdjusted += b.adjustmentAmount
+        if (b.depositAmount > 0) {
+          depositReceipts.push(r)
+        }
       })
       const depositHeld = Math.max(0, depositPaid - depositAdjusted)
       const rawCharges = data.charges || []
@@ -1898,6 +1903,7 @@ export function useBoarder(id?: string) {
         advance_balance: advanceBalance,
         deposit_paid: depositPaid,
         deposit_held: depositHeld,
+        deposit_receipts: depositReceipts,
         meal_summary: mealSummary,
       }
     },

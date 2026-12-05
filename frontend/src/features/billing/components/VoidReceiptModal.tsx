@@ -2,7 +2,11 @@ import React, { useState } from 'react'
 import { Modal } from '@/components/common/Modal'
 import { Button } from '@/components/common/Button'
 import { Input } from '@/components/common/Input'
-import { useVoidReceiptMutation, type ExtendedReceipt } from '../api/useReceipts'
+import {
+  useVoidReceiptMutation,
+  isNonCashAccountReceipt,
+  type ExtendedReceipt,
+} from '../api/useReceipts'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { AlertTriangle, AlertCircle, CheckCircle2, ShieldAlert } from 'lucide-react'
 
@@ -80,7 +84,9 @@ export const VoidReceiptModal: React.FC<VoidReceiptModalProps> = ({
             <span>সতর্কতা: এটি একটি সংবেদনশীল অডিট অ্যাকশন!</span>
           </div>
           <p>
-            এই রিসিপ্ট বাতিল করলে এর সম্পূর্ণ টাকা সংশ্লিষ্ট আর্থিক একাউন্ট থেকে কর্তন হবে এবং বর্ডারের বকেয়া চার্জসমূহ পুনরায় অপরিশোধিত (UNPAID) হিসেবে কার্যকর হবে।
+            {isNonCashAccountReceipt(receipt)
+              ? 'এটি একটি প্রারম্ভিক জামানত রিজার্ভ বা অভ্যন্তরীণ সমন্বয় রশিদ (নন-ক্যাশ)। এটি বাতিল করলে কোনো আর্থিক একাউন্টের ক্যাশ বা ব্যাংক ব্যালেন্স কমবে না — কেবল বর্ডারের ভুল জামানত রশিদটি বাতিল হবে।'
+              : 'এই রিসিপ্ট বাতিল করলে এর সম্পূর্ণ টাকা সংশ্লিষ্ট আর্থিক একাউন্ট থেকে কর্তন হবে এবং বর্ডারের বকেয়া চার্জসমূহ পুনরায় অপরিশোধিত (UNPAID) হিসেবে কার্যকর হবে।'}
           </p>
         </div>
 

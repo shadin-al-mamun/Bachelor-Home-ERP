@@ -833,6 +833,9 @@ export function useRecordReceiptMutation() {
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-receipts'] })
     },
   })
 }
@@ -876,6 +879,9 @@ export function useVoidReceiptMutation() {
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-receipts'] })
     },
   })
 }
@@ -973,6 +979,9 @@ export function useSuperAdminUpdateReceiptMutation() {
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder'] })
+      queryClient.invalidateQueries({ queryKey: ['boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-receipts'] })
     },
   })
 }
