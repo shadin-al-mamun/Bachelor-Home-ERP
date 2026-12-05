@@ -79,7 +79,7 @@ export function useCurrentBoarder() {
       try {
         const { data } = await supabase
           .from('allocations')
-          .select('id, monthly_rent, security_deposit, status, start_date, seat:seats(id, default_rent, room:rooms(id, flat_id))')
+          .select('id, monthly_rent, security_deposit, status, start_date, end_date, seat:seats(id, default_rent, room:rooms(id, flat_id))')
           .eq('boarder_id', activeId!)
           .eq('status', 'ACTIVE')
           .maybeSingle()

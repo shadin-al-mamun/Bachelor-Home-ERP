@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest'
+import { computeOptOutMonthMealSummary } from '@/utils/mealSummary'
+
+describe('boarderDashboardMealSummary (Opt-Out month summary)', () => {
+  it('counts unrecorded resident days up to today using Opt-Out default when meal_selections is empty', () => {
+    const res = computeOptOutMonthMealSummary({
+      todayStr: '2026-12-05',
+      hasActiveSeat: true,
+      admissionDate: '2026-12-01',
+      selections: [],
+      guestBookings: [],
+      breakfastRate: 26,
+      lunchRate: 52,
+      dinnerRate: 52,
+    })
+
+    // 5 days * (0.5 breakfast + 1.0 lunch + 1.0 dinner) = 12.5 meals; 5 * (26+52+52) = 650
+    expect(res.residentMealsCount).toBe(12.5)
+    expect(res.totalCompletedMeals).toBe(12.5)
+    expect(res.estimatedMealCost).toBe(650)
+    expect(res.totalCalculatedCost).toBe(650)
+  })
+
+  it('respects explicit opt-out rows and mid-month admission date', () => {
+    const res = computeOptOutMonthMealSummary({
+      todayStr: '2026-12-05',
+      hasActiveSeat: true,
+      admissionDate: '2026-12-03',
+      selections: [
+        { meal_date: '2026-12-04', breakfast: false, lunch: true, dinner: false },
+      ],
+      guestBookings: [
+        { meal_date: '2026-12-05', session: 'LUNCH', guest_count: 1, total_amount: 52, status: 'CONFIRMED' },
+      ],
+      breakfastRate: 26,
+      lunchRate: 52,
+      dinnerRate: 52,
+    })
+
+    // Dec 3: 2.5 (130), Dec 4: 1.0 (52), Dec 5: 2.5 (130) => 6.0 resident + 1.0 guest = 7.0; cost = 312 + 52 = 364
+    expect(res.residentMealsCount).toBe(6)
+    expect(res.guestMealsCount).toBe(1)
+    expect(res.totalCompletedMeals).toBe(7)
+    expect(res.totalCalculatedCost).toBe(364)
+  })
+
+  it('uses officialMealBillAmount when already generated instead of double-counting estimated cost', () => {
+    const res = computeOptOutMonthMealSummary({
+      todayStr: '2026-12-05',
+      hasActiveSeat: true,
+      admissionDate: '2026-12-01',
+      selections: [],
+      breakfastRate: 26,
+      lunchRate: 52,
+      dinnerRate: 52,
+      officialMealBillAmount: 900,
+    })
+
+    expect(res.totalCompletedMeals).toBe(12.5)
+    expect(res.totalCalculatedCost).toBe(900)
+  })
+})

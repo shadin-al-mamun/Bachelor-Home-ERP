@@ -43,6 +43,7 @@ import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { useCurrentBoarder, pickFlatAssignedManagers, type FlatManagerContact } from '@/features/boarders/api/useCurrentBoarder'
 import { getStoredReceipts, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
 import { decomposeReceiptAmounts, isDepositChargeRecord } from '@/utils/receiptClassification'
+import { computeOptOutMonthMealSummary } from '@/utils/mealSummary'
 import { ReceiptPrintView } from '@/features/billing/components/ReceiptPrintView'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { BookGuestMealModal } from '@/features/meals/components/BookGuestMealModal'
@@ -342,55 +343,31 @@ export const BoarderDashboardPage: React.FC = () => {
   }
   const totalTomorrowGuestCount = tomorrowGuestMeals.reduce((sum, b) => sum + b.guest_count, 0)
 
-  // Calculate month meal count & cost from live selections
+  // Calculate current-month Opt-Out meal count & cost from admission/month start up to today
   const breakfastRate = rates?.breakfast_rate ?? 0
   const lunchRate = rates?.lunch_rate ?? 0
   const dinnerRate = rates?.dinner_rate ?? 0
 
-  const currentMonthStr = todayStr.slice(0, 7)
-  const monthSelections = selections.filter(
-    (s) => s.meal_date.startsWith(currentMonthStr) && s.meal_date <= todayStr
-  )
-
-  let completedMealsCount = 0
-  let calculatedMealCost = 0
-  monthSelections.forEach((s) => {
-    if (s.breakfast) {
-      completedMealsCount += 1
-      calculatedMealCost += breakfastRate
-    }
-    if (s.lunch) {
-      completedMealsCount += 1
-      calculatedMealCost += lunchRate
-    }
-    if (s.dinner) {
-      completedMealsCount += 1
-      calculatedMealCost += dinnerRate
-    }
+  const monthMealSummary = computeOptOutMonthMealSummary({
+    todayStr,
+    hasActiveSeat,
+    admissionDate: currentBoarder?.admission_date,
+    allocationStartDate: (currentBoarder as any)?.active_allocation?.start_date,
+    allocationEndDate: (currentBoarder as any)?.active_allocation?.end_date,
+    selections,
+    guestBookings: allGuestBookings,
+    breakfastEnabled: settings?.breakfast_enabled ?? true,
+    lunchEnabled: settings?.lunch_enabled ?? true,
+    dinnerEnabled: settings?.dinner_enabled ?? true,
+    breakfastRate,
+    lunchRate,
+    dinnerRate,
+    officialMealBillAmount: mealBillCharges,
   })
 
-  // Month guest meals calculation (deduplicated by date and session)
-  const monthGuestBookingsRaw = allGuestBookings.filter(
-    (b) => b.meal_date.startsWith(currentMonthStr) && b.meal_date <= todayStr && b.status === 'CONFIRMED'
-  )
-  const monthGuestBookings: typeof monthGuestBookingsRaw = []
-  const seenMonthKeys = new Set<string>()
-  for (const b of monthGuestBookingsRaw) {
-    const key = `${b.meal_date}_${b.session}`
-    if (!seenMonthKeys.has(key)) {
-      seenMonthKeys.add(key)
-      monthGuestBookings.push(b)
-    }
-  }
-  const monthGuestMealsCount = monthGuestBookings.reduce((sum, b) => sum + b.guest_count, 0)
-  const monthGuestMealsCost = monthGuestBookings.reduce((sum, b) => sum + b.total_amount, 0)
-
-  const totalCompletedMeals = completedMealsCount + monthGuestMealsCount
-  // If an official monthly meal bill has been generated, use it directly (it already includes guest meals and minimum quota).
-  // Do NOT add monthGuestMealsCost to mealBillCharges to avoid duplicate guest meal billing.
-  const totalCalculatedCost = mealBillCharges > 0
-    ? mealBillCharges
-    : (calculatedMealCost + monthGuestMealsCost)
+  const monthGuestMealsCount = monthMealSummary.guestMealsCount
+  const totalCompletedMeals = monthMealSummary.totalCompletedMeals
+  const totalCalculatedCost = monthMealSummary.totalCalculatedCost
 
   const bengaliMonthName = dhakaNow.toLocaleDateString('bn-BD', { month: 'long' })
 
