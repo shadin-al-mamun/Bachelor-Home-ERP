@@ -132,7 +132,7 @@ describe('CollectReceiptModal.test.tsx - Payment Auto-Distribution to Oldest Due
   })
 
   describe('CollectReceiptModal Component Interactions', () => {
-    it('renders modal when isOpen is true with boarder preselected', () => {
+    it('renders modal when isOpen is true with boarder preselected and defaults to single REGULAR_BILL row', () => {
       render(
         <CollectReceiptModal
           isOpen={true}
@@ -144,6 +144,16 @@ describe('CollectReceiptModal.test.tsx - Payment Auto-Distribution to Oldest Due
       expect(screen.getByText('বিল আদায় ও মানি রিসিপ্ট সংগ্রহ (Unified Bill Collection)')).toBeInTheDocument()
       expect(screen.getByText(/আদায়ের খাতসমূহ ও টাকার পরিমাণ/i)).toBeInTheDocument()
       expect(screen.getByText('পেমেন্ট মাধ্যম')).toBeInTheDocument()
+
+      // Single default row with "নিয়মিত বিল আদায়" (REGULAR_BILL) selected
+      const amountInputs = screen.getAllByPlaceholderText('0')
+      expect(amountInputs).toHaveLength(1)
+      const headSelects = screen.getAllByDisplayValue('নিয়মিত বিল আদায়')
+      expect(headSelects).toHaveLength(1)
+
+      // Clicking "+ খাত যোগ করুন" adds another row
+      fireEvent.click(screen.getByRole('button', { name: /খাত যোগ করুন/i }))
+      expect(screen.getAllByPlaceholderText('0')).toHaveLength(2)
     })
 
     it('allows entering item collection amount and renders total collection', () => {

@@ -222,7 +222,7 @@ export interface BillingHead {
   code: string
   name_bn: string
   name_en: string
-  category: 'RENT' | 'MEAL' | 'MISC' | 'ADVANCE' | 'SERVICE_CHARGE' | 'OTHER'
+  category: 'REGULAR' | 'RENT' | 'MEAL' | 'MISC' | 'ADVANCE' | 'SERVICE_CHARGE' | 'OTHER'
   description?: string | null
   is_active: boolean
   display_order: number

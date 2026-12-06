@@ -33,6 +33,7 @@ export interface ExtendedReceipt extends Receipt {
 }
 
 export const DEFAULT_BILLING_HEADS: import('@/types/database').BillingHead[] = [
+  { id: 'bh-0', code: 'REGULAR_BILL', name_bn: 'নিয়মিত বিল আদায়', name_en: 'Regular Bill Collection', category: 'REGULAR', description: 'মাসিক নিয়মিত সিট, মিল ও অন্যান্য বিল আদায়', is_active: true, display_order: 0, created_at: '', updated_at: '' },
   { id: 'bh-1', code: 'SEAT_RENT', name_bn: 'সিট ভাড়া', name_en: 'Seat Rent', category: 'RENT', description: 'মাসিক নির্ধারিত রুম ও সিট ভাড়া', is_active: true, display_order: 1, created_at: '', updated_at: '' },
   { id: 'bh-2', code: 'MEAL_BILL', name_bn: 'খাবার বিল', name_en: 'Meal Bill', category: 'MEAL', description: 'মাসিক খাবার চার্জ', is_active: true, display_order: 2, created_at: '', updated_at: '' },
   { id: 'bh-3', code: 'MISC_BILL', name_bn: 'বিবিধ বিল', name_en: 'Miscellaneous Bill', category: 'MISC', description: 'ফ্ল্যাটভিত্তিক আনুপাতিক বিল', is_active: true, display_order: 3, created_at: '', updated_at: '' },

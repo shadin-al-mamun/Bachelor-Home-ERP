@@ -50,6 +50,7 @@ interface ItemRow {
 }
 
 const DEFAULT_HEADS: { code: string; name: string }[] = [
+  { code: 'REGULAR_BILL', name: 'নিয়মিত বিল আদায়' },
   { code: 'SEAT_RENT', name: 'সিট ভাড়া (Seat Rent)' },
   { code: 'MEAL_BILL', name: 'মিল বিল (Meal Bill)' },
   { code: 'MISC_BILL', name: 'ফ্ল্যাট বিবিধ বিল (Misc Bill)' },
@@ -59,6 +60,13 @@ const DEFAULT_HEADS: { code: string; name: string }[] = [
   { code: 'FINE', name: 'জরিমানা / বিলম্ব ফি (Fine)' },
   { code: 'OTHER', name: 'অন্যান্য সার্ভিস চার্জ (Other)' },
 ]
+
+const createDefaultItemRow = (): ItemRow => ({
+  head_code: 'REGULAR_BILL',
+  head_name: 'নিয়মিত বিল আদায়',
+  amount: 0,
+  description: '',
+})
 
 export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   isOpen,
@@ -179,11 +187,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   const [billingMonth, setBillingMonth] = useState(currentMonthStr)
   const [collectionDate, setCollectionDate] = useState(new Date().toISOString().slice(0, 10))
 
-  const [items, setItems] = useState<ItemRow[]>([
-    { head_code: 'SEAT_RENT', head_name: 'সিট ভাড়া', amount: 0, description: '' },
-    { head_code: 'MEAL_BILL', head_name: 'মিল বিল', amount: 0, description: '' },
-    { head_code: 'MISC_BILL', head_name: 'বিবিধ বিল', amount: 0, description: '' },
-  ])
+  const [items, setItems] = useState<ItemRow[]>([createDefaultItemRow()])
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
   const [destinationAccountId, setDestinationAccountId] = useState('')
@@ -206,11 +210,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
       setBoarderId(preSelectedBoarderId || '')
       setBillingMonth(new Date().toISOString().slice(0, 7))
       setCollectionDate(new Date().toISOString().slice(0, 10))
-      setItems([
-        { head_code: 'SEAT_RENT', head_name: 'সিট ভাড়া', amount: 0, description: '' },
-        { head_code: 'MEAL_BILL', head_name: 'মিল বিল', amount: 0, description: '' },
-        { head_code: 'MISC_BILL', head_name: 'বিবিধ বিল', amount: 0, description: '' },
-      ])
+      setItems([createDefaultItemRow()])
       setPaymentMethod('CASH')
       setReference('')
       setRemarks('')
@@ -424,6 +424,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   }
 
   const getHeadDue = (headCode: string) => {
+    if (headCode === 'REGULAR_BILL') return duesBreakdown.totalDue
     if (headCode === 'SEAT_RENT') return duesBreakdown.rentDue
     if (headCode === 'MEAL_BILL') return duesBreakdown.mealDue
     if (headCode === 'MISC_BILL') return duesBreakdown.utilityDue
@@ -858,6 +859,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                       handleApplyDepositAdjustment(defaultAdj)
                     } else {
                       setDepositAdjustAmount('')
+                      setItems([createDefaultItemRow()])
                     }
                   }}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer self-start sm:self-center shrink-0 ${isAdjustingFromDeposit
