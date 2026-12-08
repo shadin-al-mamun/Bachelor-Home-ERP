@@ -32,6 +32,7 @@ import PendingExpensesApprovalCard, {
 import PendingTransfersApprovalCard, {
   canViewPendingTransferApprovalCard,
 } from './components/PendingTransfersApprovalCard'
+import { MonthlyUncollectedBoardersCard } from './components/MonthlyUncollectedBoardersCard'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 import { useBoarders, type BoarderWithRelations } from '@/features/boarders/api/useBoarders'
 import ApplicantReviewModal from '@/features/boarders/components/ApplicantReviewModal'
@@ -994,6 +995,9 @@ export const OwnerDashboardPage: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      {/* Running Month Uncollected / Receipt-less Boarders (Flat-wise) */}
+      <MonthlyUncollectedBoardersCard receipts={receipts} />
 
       {/* Main Analytics Grid: 2 Columns */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
