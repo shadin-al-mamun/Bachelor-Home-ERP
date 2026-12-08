@@ -56,4 +56,44 @@ export const formatCurrencyBn = (amount: number | string | null | undefined): st
   return formatBDT(amount)
 }
 
+const MONTHS_BN_MAP: Record<string, string> = {
+  '01': 'জানুয়ারি',
+  '02': 'ফেব্রুয়ারি',
+  '03': 'মার্চ',
+  '04': 'এপ্রিল',
+  '05': 'মে',
+  '06': 'জুন',
+  '07': 'জুলাই',
+  '08': 'আগস্ট',
+  '09': 'সেপ্টেম্বর',
+  '10': 'অক্টোবর',
+  '11': 'নভেম্বর',
+  '12': 'ডিসেম্বর',
+}
+
+const BN_DIGITS_MAP: Record<string, string> = {
+  '0': '০',
+  '1': '১',
+  '2': '২',
+  '3': '৩',
+  '4': '৪',
+  '5': '৫',
+  '6': '৬',
+  '7': '৭',
+  '8': '৮',
+  '9': '৯',
+}
+
+/**
+ * Formats YYYY-MM month key into Bengali display string (e.g. 'ডিসেম্বর ২০২৬')
+ */
+export function formatYearMonthBn(ym: string): string {
+  if (!ym || ym === 'ALL') return 'সব মাস (সর্বমোট)'
+  const parts = ym.slice(0, 7).split('-')
+  if (parts.length < 2) return ym
+  const year = parts[0].replace(/\d/g, (d) => BN_DIGITS_MAP[d] || d)
+  const month = MONTHS_BN_MAP[parts[1]] || parts[1]
+  return `${month} ${year}`
+}
+
 export default dayjs

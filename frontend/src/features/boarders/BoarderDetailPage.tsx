@@ -5,6 +5,7 @@ import ApplicantReviewModal from './components/ApplicantReviewModal'
 import EditBoarderModal from './components/EditBoarderModal'
 import AllocateSeatModal from '@/features/accommodation/components/AllocateSeatModal'
 import { BoarderMealRecordsTab } from './components/BoarderMealRecordsTab'
+import { BoarderLedgerReceiptsSection } from './components/BoarderLedgerReceiptsSection'
 import Badge from '@/components/common/Badge'
 import Button from '@/components/common/Button'
 import { formatDateBn, formatCurrencyBn } from '@/utils/date'
@@ -808,6 +809,9 @@ export const BoarderDetailPage: React.FC = () => {
               </table>
             </div>
           </div>
+
+          {/* Collected Receipts History with Month Filter */}
+          <BoarderLedgerReceiptsSection boarderId={boarder.id} />
         </div>
       )}
 
