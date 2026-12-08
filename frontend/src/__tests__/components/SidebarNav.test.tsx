@@ -63,6 +63,7 @@ describe('Sidebar.test.tsx - Hierarchical Navigation & Submenu System', () => {
     // Child items of Billing & Finance
     expect(screen.getByText('১. বিল আদায়')).toBeInTheDocument()
     expect(screen.getByText('মাসিক বিল জেনারেট')).toBeInTheDocument()
+    expect(screen.getByText('অন্যান্য আয় (Incomes)')).toBeInTheDocument()
     expect(screen.getByText('২. খরচ (Expenses)')).toBeInTheDocument()
     expect(screen.getByText('৩. অ্যাকাউন্ট (Accounts)')).toBeInTheDocument()
     expect(screen.getByText('৪. টাকা ট্রান্সফার')).toBeInTheDocument()

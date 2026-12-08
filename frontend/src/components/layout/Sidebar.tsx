@@ -23,6 +23,7 @@ import {
   Megaphone,
   Zap,
   FileText,
+  TrendingUp,
 } from 'lucide-react'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useBrandingStore } from '@/app/store/useBrandingStore'
@@ -191,6 +192,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ACCOUNTANT', 'AUDITOR'],
           permissionKey: 'billing',
           badge: 'হাব',
+        },
+        {
+          id: 'incomes',
+          titleKey: 'nav.incomes',
+          defaultTitle: 'অন্যান্য আয় (Incomes)',
+          href: '/finance/income',
+          icon: <TrendingUp className="w-4 h-4 shrink-0 text-teal-400" />,
+          roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ACCOUNTANT', 'AUDITOR'],
+          permissionKey: 'incomes',
         },
         {
           id: 'expenses',
