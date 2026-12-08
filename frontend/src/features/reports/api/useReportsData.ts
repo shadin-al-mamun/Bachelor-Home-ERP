@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '../../../lib/supabaseClient'
 import { getStoredBoarders } from '../../boarders/api/useBoarders'
 import { getStoredReceipts } from '../../billing/api/useReceipts'
+import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
 import type {
   ReportFilterState,
   DailyIncomeExpenseRow,
@@ -226,7 +227,8 @@ export function useReportsData(filters: ReportFilterState) {
           boarder:boarders(id, full_name, boarder_code, phone_number),
           account:financial_accounts(id, account_name, account_type),
           collector:profiles!receipts_received_by_fkey(id, full_name),
-          void_user:profiles!receipts_void_by_fkey(id, full_name)
+          void_user:profiles!receipts_void_by_fkey(id, full_name),
+          receipt_items(id, head_code, head_name, amount, description)
         `)
         .gte('receipt_date', `${startDate}T00:00:00`)
         .lte('receipt_date', `${endDate}T23:59:59`)
@@ -1124,23 +1126,10 @@ export function useReportsData(filters: ReportFilterState) {
           )
           .reduce((s, c) => s + (Number(c.amount) || 0), 0)
 
-        // Security Deposit collected from receipts (including offline opening migration receipts)
+        // Security Deposit collected from receipts (including item-level SECURITY_DEPOSIT & offline opening migration receipts)
         const paidDepositReceipts = rawReceipts
-          .filter(
-            (r) =>
-              !r.is_void &&
-              r.boarder_id === bId &&
-              (r.remarks?.includes('[SECURITY_DEPOSIT]') ||
-                r.transaction_reference?.includes('[SECURITY_DEPOSIT]') ||
-                r.remarks?.includes('[OPENING_DEPOSIT]') ||
-                r.transaction_reference?.includes('[OPENING_DEPOSIT]') ||
-                r.remarks?.includes('প্রারম্ভিক জামানত') ||
-                r.remarks?.includes('জামানত সংগ্রহ') ||
-                r.transaction_reference?.includes('জামানত সংগ্রহ') ||
-                r.remarks?.includes('সিকিউরিটি জামানত') ||
-                r.transaction_reference?.includes('সিকিউরিটি জামানত'))
-          )
-          .reduce((s, r) => s + (Number(r.amount) || 0), 0)
+          .filter((r) => !r.is_void && r.boarder_id === bId)
+          .reduce((s, r) => s + decomposeReceiptAmounts(r).depositAmount, 0)
 
         // Security Deposit adjusted against unpaid dues
         const adjustedDeposit = rawReceipts

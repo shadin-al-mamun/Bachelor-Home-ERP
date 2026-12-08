@@ -4,7 +4,7 @@ import type { Boarder, BoarderStatus, AllocationStatus, AllocationHistory, Board
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { filterBoardersForManager } from '@/utils/managerScoping'
 import { getDhakaTodayStr } from '@/utils/date'
-import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
+import { reconcileBoarderChargesAndLedger } from '@/utils/receiptClassification'
 
 export interface BoarderWithRelations extends Boarder {
   active_allocation?: {
@@ -1770,25 +1770,10 @@ export function useBoarder(id?: string) {
         console.warn('Error fetching boarder receipts in useBoarder:', err)
       }
 
-      // Filter operating receipts vs security deposit receipts using exact line-item & tag breakdown
-      let totalReceipts = 0
-      let depositPaid = 0
-      let depositAdjusted = 0
-      const depositReceipts: any[] = []
-      boarderReceipts.forEach((r: any) => {
-        const b = decomposeReceiptAmounts(r)
-        totalReceipts += b.regularAmount + b.adjustmentAmount
-        depositPaid += b.depositAmount
-        depositAdjusted += b.adjustmentAmount
-        if (b.depositAmount > 0) {
-          depositReceipts.push(r)
-        }
-      })
-      const depositHeld = Math.max(0, depositPaid - depositAdjusted)
       const rawCharges = data.charges || []
       // Sanity guard: An unseated boarder cannot have legitimate resident mess meal charges
       // Also sanitize any legacy duplicate guest meal charge (1664 -> 1560)
-      const charges = rawCharges
+      const sanitizedCharges = rawCharges
         .filter((c: any) => {
           if (c.status === 'VOID') return false
           if (!activeAlloc && c.charge_type === 'MEAL') return false
@@ -1807,11 +1792,17 @@ export function useBoarder(id?: string) {
           }
           return c
         })
-      const totalBilled = charges.reduce((acc: number, c: any) => acc + Number(c.amount || 0), 0)
-      const totalPaidCharges = charges.reduce((acc: number, c: any) => acc + Number(c.paid_amount || 0), 0)
-      const totalPaid = Math.max(totalReceipts, totalPaidCharges)
-      const totalDue = Math.max(0, totalBilled - totalPaid)
-      const advanceBalance = Math.max(0, totalPaid - totalBilled)
+
+      const {
+        reconciledCharges: charges,
+        totalBilled,
+        totalPaid,
+        totalDue,
+        advanceBalance,
+        depositPaid,
+        depositHeld,
+        depositReceipts,
+      } = reconcileBoarderChargesAndLedger(sanitizedCharges, boarderReceipts)
 
       // Compute real-time Opt-Out meal summary for the current month
       const todayStr = getDhakaTodayStr()

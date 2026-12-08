@@ -35,6 +35,7 @@ import {
 import { CreateFinancialAccountModal } from '@/features/finance/components/CreateFinancialAccountModal'
 import { Search, X } from 'lucide-react'
 import { filterBoardersByQuery } from './ManualChargeSelectors'
+import { decomposeReceiptAmounts, isDepositChargeRecord } from '@/utils/receiptClassification'
 
 interface CollectReceiptModalProps {
   isOpen: boolean
@@ -120,46 +121,9 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
     let adjustedDeposit = 0
 
     boarderReceipts.forEach((r) => {
-      const isAdjustment =
-        (r.payment_method === 'ADJUSTMENT' &&
-          !r.remarks?.includes('[OPENING_DEPOSIT]') &&
-          !r.transaction_reference?.includes('[OPENING_DEPOSIT]')) ||
-        r.remarks?.includes('[DEPOSIT_ADJUSTMENT]') ||
-        r.transaction_reference?.includes('[DEPOSIT_ADJUSTMENT]') ||
-        r.remarks?.includes('জামানত থেকে সমন্বয়') ||
-        r.transaction_reference?.includes('জামানত থেকে সমন্বয়')
-
-      if (isAdjustment) {
-        adjustedDeposit += Number(r.amount) || 0
-      } else if (r.items && r.items.length > 0) {
-        let dep = 0
-        r.items.forEach((it) => {
-          if (
-            it.head_code === 'SECURITY_DEPOSIT' ||
-            it.head_name?.includes('জামানত') ||
-            it.description?.includes('জামানত') ||
-            it.description?.includes('OPENING_DEPOSIT')
-          ) {
-            dep += Number(it.amount) || 0
-          }
-        })
-        receiptDeposit += dep
-      } else {
-        const isDep =
-          r.remarks?.includes('জামানত সংগ্রহ') ||
-          r.remarks?.includes('সিকিউরিটি জামানত') ||
-          r.remarks?.includes('[SECURITY_DEPOSIT]') ||
-          r.remarks?.includes('[OPENING_DEPOSIT]') ||
-          r.remarks?.includes('প্রারম্ভিক জামানত') ||
-          r.transaction_reference?.includes('জামানত সংগ্রহ') ||
-          r.transaction_reference?.includes('সিকিউরিটি জামানত') ||
-          r.transaction_reference?.includes('[SECURITY_DEPOSIT]') ||
-          r.transaction_reference?.includes('[OPENING_DEPOSIT]') ||
-          r.transaction_reference?.includes('প্রারম্ভিক জামানত')
-        if (isDep) {
-          receiptDeposit += Number(r.amount) || 0
-        }
-      }
+      const b = decomposeReceiptAmounts(r)
+      receiptDeposit += b.depositAmount
+      adjustedDeposit += b.adjustmentAmount
     })
 
     // Actual collected deposit into hostel custody (via explicit deposit receipt items or tags)
@@ -251,9 +215,19 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
     let mealDue = 0
     let utilityDue = 0
     let otherDue = 0
+    let rawDepositBilled = 0
+    let dbDepositPaid = 0
 
     targetCharges.forEach((c) => {
-      if (c.status === 'VOID' || c.status === 'PAID') return
+      if (c.status === 'VOID') return
+
+      if (isDepositChargeRecord(c)) {
+        rawDepositBilled += Number(c.amount) || 0
+        dbDepositPaid += Number(c.paid_amount) || 0
+        return
+      }
+
+      if (c.status === 'PAID') return
 
       const due =
         c.due_amount !== undefined && c.due_amount !== null
@@ -273,7 +247,10 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
       }
     })
 
-    const chargesTotal = rentDue + mealDue + utilityDue + otherDue
+    const effectiveDepositPaid = Math.max(depositDetails.totalDeposit, dbDepositPaid)
+    const depositDue = Math.max(0, rawDepositBilled - effectiveDepositPaid)
+
+    const chargesTotal = rentDue + mealDue + utilityDue + otherDue + depositDue
     const summaryDue = Number(boarderDueSummary?.outstanding_due || 0)
     const effectiveTotalDue = chargesTotal > 0 ? chargesTotal : summaryDue
     const advanceBalance = Number(boarderDueSummary?.advance_balance || 0)
@@ -283,11 +260,12 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
       mealDue,
       utilityDue,
       otherDue,
+      depositDue,
       totalDue: effectiveTotalDue,
       advanceBalance,
       hasDues: effectiveTotalDue > 0,
     }
-  }, [allBoarderCharges, unpaidCharges, boarderDueSummary])
+  }, [allBoarderCharges, unpaidCharges, boarderDueSummary, depositDetails.totalDeposit])
 
   const handleAutoFillFromDues = () => {
     if (!duesBreakdown.hasDues) return
@@ -348,6 +326,15 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
         head_name: 'অন্যান্য',
         amount: duesBreakdown.otherDue,
         description: 'অন্যান্য বকেয়া চার্জ পরিশোধ',
+      })
+    }
+
+    if (duesBreakdown.depositDue > 0) {
+      newItems.push({
+        head_code: 'SECURITY_DEPOSIT',
+        head_name: 'জামানত সংগ্রহ (Security Deposit)',
+        amount: duesBreakdown.depositDue,
+        description: 'বকেয়া জামানত সংগ্রহ',
       })
     }
 
@@ -424,7 +411,8 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   }
 
   const getHeadDue = (headCode: string) => {
-    if (headCode === 'REGULAR_BILL') return duesBreakdown.totalDue
+    if (headCode === 'REGULAR_BILL') return Math.max(0, duesBreakdown.totalDue - duesBreakdown.depositDue)
+    if (headCode === 'SECURITY_DEPOSIT') return duesBreakdown.depositDue
     if (headCode === 'SEAT_RENT') return duesBreakdown.rentDue
     if (headCode === 'MEAL_BILL') return duesBreakdown.mealDue
     if (headCode === 'MISC_BILL') return duesBreakdown.utilityDue
@@ -495,13 +483,20 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
 
     try {
       const selectedAccount = accounts.find((a) => a.id === effectiveAccountId)
+      const isPureDepositCollection =
+        !isAdjustingFromDeposit &&
+        activeItems.length > 0 &&
+        activeItems.every((i) => i.head_code === 'SECURITY_DEPOSIT')
       const finalPaymentMethod = isAdjustingFromDeposit ? 'ADJUSTMENT' : paymentMethod
       const finalReference = isAdjustingFromDeposit
         ? (reference.trim() ? `[DEPOSIT_ADJUSTMENT] ${reference.trim()}` : '[DEPOSIT_ADJUSTMENT] জামানত থেকে সমন্বয়')
         : (reference.trim() || undefined)
+      const trimmedRemarks = remarks.trim()
       const finalRemarks = isAdjustingFromDeposit
-        ? (remarks.trim() ? `[DEPOSIT_ADJUSTMENT] ${remarks.trim()}` : '[DEPOSIT_ADJUSTMENT] জামানত তহবিল থেকে বকেয়া সমন্বয়')
-        : (remarks.trim() || undefined)
+        ? (trimmedRemarks ? `[DEPOSIT_ADJUSTMENT] ${trimmedRemarks}` : '[DEPOSIT_ADJUSTMENT] জামানত তহবিল থেকে বকেয়া সমন্বয়')
+        : isPureDepositCollection && !trimmedRemarks.includes('[SECURITY_DEPOSIT]')
+          ? (trimmedRemarks ? `[SECURITY_DEPOSIT] ${trimmedRemarks}` : '[SECURITY_DEPOSIT] জামানত সংগ্রহ')
+          : (trimmedRemarks || undefined)
 
       const result = await recordReceiptMutation.mutateAsync({
         boarderId,
@@ -808,6 +803,11 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                   {duesBreakdown.otherDue > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-purple-500/10 border border-purple-500/20 text-purple-300 font-mono text-[11px]">
                       অন্যান্য: <strong>{formatCurrencyBn(duesBreakdown.otherDue)}</strong>
+                    </span>
+                  )}
+                  {duesBreakdown.depositDue > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 font-mono text-[11px]">
+                      জামানত: <strong>{formatCurrencyBn(duesBreakdown.depositDue)}</strong>
                     </span>
                   )}
                   {duesBreakdown.advanceBalance > 0 && (
