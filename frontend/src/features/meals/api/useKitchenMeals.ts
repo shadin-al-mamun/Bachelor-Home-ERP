@@ -50,6 +50,9 @@ export interface FlatBoarderMealItem {
   breakfast: boolean
   lunch: boolean
   dinner: boolean
+  guest_breakfast?: number
+  guest_lunch?: number
+  guest_dinner?: number
   is_override: boolean
   override_reason?: string | null
   is_staff?: boolean
@@ -738,11 +741,39 @@ export function useFlatBoarderMeals(flatId?: string, mealDate?: string) {
 
       const selectionsMap = new Map((selData || []).map((s: any) => [s.boarder_id, s]))
 
+      // Fetch confirmed guest meal bookings for this date so Flat Breakdown shows guest counts too
+      let guestBookings: any[] = []
+      try {
+        const { data: gData } = await supabase
+          .from('guest_meal_bookings')
+          .select('*')
+          .eq('meal_date', targetDate)
+          .eq('status', 'CONFIRMED')
+        guestBookings = gData || []
+      } catch {
+        // ignore
+      }
+
+      const guestMap = new Map<string, { B: number; L: number; D: number }>()
+      const seenGuestKeys = new Set<string>()
+      for (const gb of guestBookings) {
+        const key = `${gb.boarder_id}_${gb.meal_date}_${gb.session}`
+        if (seenGuestKeys.has(key)) continue
+        seenGuestKeys.add(key)
+        const entry = guestMap.get(gb.boarder_id) || { B: 0, L: 0, D: 0 }
+        const cnt = Number(gb.guest_count) || 0
+        if (gb.session === 'BREAKFAST') entry.B += cnt
+        if (gb.session === 'LUNCH') entry.L += cnt
+        if (gb.session === 'DINNER') entry.D += cnt
+        guestMap.set(gb.boarder_id, entry)
+      }
+
       return dedupedActiveInFlat.map((row: any) => {
         const b = Array.isArray(row.boarder) ? row.boarder[0] : row.boarder
         const seat = Array.isArray(row.seat) ? row.seat[0] : row.seat
         const room = Array.isArray(seat?.room) ? seat.room[0] : seat?.room
         const sel = selectionsMap.get(b?.id)
+        const gb = guestMap.get(b?.id) || { B: 0, L: 0, D: 0 }
 
         const isStaff =
           Boolean(row.remarks?.includes('কর্মচারী') || row.remarks?.includes('স্টাফ')) ||
@@ -765,6 +796,9 @@ export function useFlatBoarderMeals(flatId?: string, mealDate?: string) {
           breakfast: sel ? sel.breakfast : true, // Opt-Out: active by default
           lunch: sel ? sel.lunch : true,         // Opt-Out: active by default
           dinner: sel ? sel.dinner : true,       // Opt-Out: active by default
+          guest_breakfast: gb.B,
+          guest_lunch: gb.L,
+          guest_dinner: gb.D,
           is_override: sel?.is_override ?? false,
           override_reason: sel?.override_reason || null,
           is_staff: isStaff,

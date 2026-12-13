@@ -46,10 +46,19 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
 
   if (!isOpen) return null
 
-  // Calculate flat meal totals (Breakfast = 0.5 meal)
-  const totalBreakfast = boarders.filter((b) => b.breakfast).length
-  const totalLunch = boarders.filter((b) => b.lunch).length
-  const totalDinner = boarders.filter((b) => b.dinner).length
+  // Calculate flat meal totals including confirmed guest meals (Breakfast = 0.5 meal)
+  const totalBreakfast = boarders.reduce(
+    (sum, b) => sum + (b.breakfast ? 1 : 0) + (Number(b.guest_breakfast) || 0),
+    0
+  )
+  const totalLunch = boarders.reduce(
+    (sum, b) => sum + (b.lunch ? 1 : 0) + (Number(b.guest_lunch) || 0),
+    0
+  )
+  const totalDinner = boarders.reduce(
+    (sum, b) => sum + (b.dinner ? 1 : 0) + (Number(b.guest_dinner) || 0),
+    0
+  )
   const grandTotal = Math.round((totalBreakfast * 0.5 + totalLunch * 1.0 + totalDinner * 1.0) * 10) / 10
 
   const handleQuickToggle = async (
@@ -170,13 +179,31 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {boarders.map((b) => {
-                  const bdrTotal = Math.round(((b.breakfast ? 0.5 : 0) + (b.lunch ? 1.0 : 0) + (b.dinner ? 1.0 : 0)) * 10) / 10
+                  const gb = Number(b.guest_breakfast) || 0
+                  const gl = Number(b.guest_lunch) || 0
+                  const gd = Number(b.guest_dinner) || 0
+                  const totalGuestCount = gb + gl + gd
+                  const bdrTotal =
+                    Math.round(
+                      ((b.breakfast ? 0.5 : 0) +
+                        (b.lunch ? 1.0 : 0) +
+                        (b.dinner ? 1.0 : 0) +
+                        gb * 0.5 +
+                        gl * 1.0 +
+                        gd * 1.0) *
+                        10
+                    ) / 10
 
                   return (
                     <tr key={b.boarder_id} className="hover:bg-slate-900/40 transition-colors">
                       <td className="py-2.5 px-3">
                         <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
                           <span>{b.boarder_name}</span>
+                          {totalGuestCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40">
+                              +{totalGuestCount} গেস্ট
+                            </span>
+                          )}
                           {b.is_staff && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
                               🛠️ স্টাফ {b.has_free_meal ? '(ফ্রি মিল)' : ''}
@@ -285,9 +312,9 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
                           <button
                             type="button"
                             onClick={() => setControlTarget({ boarderId: b.boarder_id })}
-                            className="px-2.5 py-1 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border border-indigo-500/30 text-[11px] font-semibold transition-colors"
+                            className="px-2.5 py-1 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border border-indigo-500/30 text-[11px] font-semibold transition-colors cursor-pointer"
                           >
-                            মিল নিয়ন্ত্রণ
+                            মিল ও গেস্ট নিয়ন্ত্রণ
                           </button>
                         </td>
                       )}

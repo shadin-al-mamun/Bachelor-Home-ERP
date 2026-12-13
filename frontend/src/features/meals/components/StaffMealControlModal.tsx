@@ -9,6 +9,9 @@ import {
   ShieldCheck,
   Search,
   CheckCircle2,
+  Users,
+  Plus,
+  Minus,
 } from 'lucide-react'
 import {
   formatDhakaDate,
@@ -18,6 +21,10 @@ import {
   useBatchToggleMealsMutation,
   useActiveMealRates,
 } from '../api/useMeals'
+import {
+  useGuestMealBookings,
+  useSyncBoarderGuestMealsMutation,
+} from '../api/useGuestMeals'
 import type { MealSessionType } from '../api/useMeals'
 import { updateMockFlatBoarderMeal } from '../api/useKitchenMeals'
 
@@ -61,14 +68,24 @@ export const StaffMealControlModal: React.FC<StaffMealControlModalProps> = ({
   const [lunch, setLunch] = useState<boolean>(true)
   const [dinner, setDinner] = useState<boolean>(true)
 
-  // Fetch boarders & rates & selections
+  // Guest meal counts state for the modal (Admin/Manager can add/increase/decrease/cancel)
+  const [guestBreakfast, setGuestBreakfast] = useState<number>(0)
+  const [guestLunch, setGuestLunch] = useState<number>(0)
+  const [guestDinner, setGuestDinner] = useState<number>(0)
+
+  // Fetch boarders & rates & selections & guest bookings
   const { data: boarders = [] } = useMealBoardersList()
   const { data: rates } = useActiveMealRates()
-  const { data: selections = [] } = useBoarderMealSelections(selectedBoarderId)
-  const batchToggleMutation = useBatchToggleMealsMutation()
-
-  // Find active boarder
   const activeBoarder = boarders.find((b) => b.id === selectedBoarderId) || boarders[0]
+  const resolvedBoarderId = selectedBoarderId || activeBoarder?.id || ''
+
+  const { data: selections = [] } = useBoarderMealSelections(resolvedBoarderId)
+  const { data: guestBookings = [] } = useGuestMealBookings({
+    boarderId: resolvedBoarderId || undefined,
+    mealDate: selectedDate,
+  })
+  const batchToggleMutation = useBatchToggleMealsMutation()
+  const syncGuestMealsMutation = useSyncBoarderGuestMealsMutation()
 
   // Filter boarders by search query
   const filteredBoarders = boarders.filter((b) => {
@@ -118,17 +135,48 @@ export const StaffMealControlModal: React.FC<StaffMealControlModalProps> = ({
     }
   }, [selectedBoarderId, selectedDate, selections, initialSession])
 
+  // Sync guest meal counts for the selected boarder & date
+  const savedGuestCounts = React.useMemo(() => {
+    let b = 0
+    let l = 0
+    let d = 0
+    for (const gb of guestBookings) {
+      if (gb.boarder_id !== resolvedBoarderId || gb.meal_date !== selectedDate || gb.status !== 'CONFIRMED') {
+        continue
+      }
+      if (gb.session === 'BREAKFAST') b = Number(gb.guest_count) || 0
+      if (gb.session === 'LUNCH') l = Number(gb.guest_count) || 0
+      if (gb.session === 'DINNER') d = Number(gb.guest_count) || 0
+    }
+    return { b, l, d }
+  }, [guestBookings, resolvedBoarderId, selectedDate])
+
+  useEffect(() => {
+    setGuestBreakfast(savedGuestCounts.b)
+    setGuestLunch(savedGuestCounts.l)
+    setGuestDinner(savedGuestCounts.d)
+  }, [savedGuestCounts])
+
   if (!isOpen) return null
 
   const breakfastRate = rates?.breakfast_rate ?? 0
   const lunchRate = rates?.lunch_rate ?? 0
   const dinnerRate = rates?.dinner_rate ?? 0
 
-  const totalMealCount = (breakfast ? 1 : 0) + (lunch ? 1 : 0) + (dinner ? 1 : 0)
-  const totalCost =
+  const ownMealUnits = (breakfast ? 0.5 : 0) + (lunch ? 1 : 0) + (dinner ? 1 : 0)
+  const guestMealUnits = guestBreakfast * 0.5 + guestLunch * 1 + guestDinner * 1
+  const totalGuestHeads = guestBreakfast + guestLunch + guestDinner
+  const totalMealUnits = Math.round((ownMealUnits + guestMealUnits) * 10) / 10
+
+  const ownCost =
     (breakfast ? breakfastRate : 0) +
     (lunch ? lunchRate : 0) +
     (dinner ? dinnerRate : 0)
+  const guestCost =
+    guestBreakfast * breakfastRate +
+    guestLunch * lunchRate +
+    guestDinner * dinnerRate
+  const totalCost = ownCost + guestCost
 
   const quickReasonPresets = [
     'বর্ডারের ফোন অনুরোধ',
@@ -144,7 +192,11 @@ export const StaffMealControlModal: React.FC<StaffMealControlModalProps> = ({
 
     const finalReason = customReason.trim() || overrideReason || 'কর্তৃপক্ষ কর্তৃক মিল পরিবর্তন (Staff Override)'
 
-    const targetBoarder = selectedBoarderId || activeBoarder?.id
+    const targetBoarder = resolvedBoarderId
+    const guestChanged =
+      guestBreakfast !== savedGuestCounts.b ||
+      guestLunch !== savedGuestCounts.l ||
+      guestDinner !== savedGuestCounts.d
 
     try {
       await batchToggleMutation.mutateAsync({
@@ -155,6 +207,26 @@ export const StaffMealControlModal: React.FC<StaffMealControlModalProps> = ({
         targetBoarderId: targetBoarder,
         overrideReason: finalReason,
       })
+
+      if (targetBoarder && (guestChanged || totalGuestHeads > 0)) {
+        await syncGuestMealsMutation.mutateAsync({
+          boarderId: targetBoarder,
+          flatId: activeBoarder?.flat_id || null,
+          mealDate: selectedDate,
+          guests: {
+            BREAKFAST: guestBreakfast,
+            LUNCH: guestLunch,
+            DINNER: guestDinner,
+          },
+          rates: {
+            BREAKFAST: breakfastRate,
+            LUNCH: lunchRate,
+            DINNER: dinnerRate,
+          },
+          remarks: finalReason,
+          isAdminOverride: true,
+        })
+      }
 
       // Sync mock detail table if in local/mock mode
       if (targetBoarder) {
@@ -442,9 +514,95 @@ export const StaffMealControlModal: React.FC<StaffMealControlModalProps> = ({
             </div>
           </div>
 
+            <div className="p-3 rounded-2xl bg-slate-950/70 border border-amber-500/25 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-amber-400" />
+                  গেস্ট মিল যুক্ত / ওভাররাইড করুন (Guest Meals)
+                </span>
+                <span className="text-[11px] font-mono text-slate-400">
+                  মোট অতিথি: <strong className="text-amber-300">{totalGuestHeads} জন</strong>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[
+                  {
+                    key: 'BREAKFAST' as const,
+                    label: '🍳 নাস্তা গেস্ট',
+                    rate: breakfastRate,
+                    count: guestBreakfast,
+                    setter: setGuestBreakfast,
+                  },
+                  {
+                    key: 'LUNCH' as const,
+                    label: '🍛 দুপুর গেস্ট',
+                    rate: lunchRate,
+                    count: guestLunch,
+                    setter: setGuestLunch,
+                  },
+                  {
+                    key: 'DINNER' as const,
+                    label: '🍲 রাত গেস্ট',
+                    rate: dinnerRate,
+                    count: guestDinner,
+                    setter: setGuestDinner,
+                  },
+                ].map((sess) => (
+                  <div
+                    key={sess.key}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                      sess.count > 0
+                        ? 'bg-amber-500/10 border-amber-500/40'
+                        : 'bg-slate-900/70 border-slate-800'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-[11px] font-bold text-white">{sess.label}</div>
+                      <div className="text-[10px] font-mono text-amber-300/90">৳{sess.rate}/জন</div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`${sess.label} কমান`}
+                        onClick={() => sess.setter((c) => Math.max(0, c - 1))}
+                        className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        aria-label={`${sess.label} সংখ্যা`}
+                        value={sess.count}
+                        onChange={(e) => {
+                          const val = Math.max(0, Math.min(50, parseInt(e.target.value || '0', 10) || 0))
+                          sess.setter(val)
+                        }}
+                        className="w-10 text-center bg-slate-950 border border-slate-700 rounded-lg py-0.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`${sess.label} বাড়ান`}
+                        onClick={() => sess.setter((c) => Math.min(50, c + 1))}
+                        className="w-6 h-6 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
           <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
             <span>
-              মোট সক্রিয় মিল: <strong className="text-white">{totalMealCount}টি</strong>
+              মোট মিল (০.৫ নাস্তা): <strong className="text-white">{totalMealUnits}টি</strong>
+              {totalGuestHeads > 0 && (
+                <span className="text-amber-300 ml-1">(গেস্ট +{totalGuestHeads} সহ)</span>
+              )}
             </span>
             <span>
               নির্বাচিত দিনের মোট মূল্য: <strong className="text-amber-300 font-mono">৳{totalCost}</strong>
@@ -501,10 +659,10 @@ export const StaffMealControlModal: React.FC<StaffMealControlModalProps> = ({
           <button
             type="button"
             onClick={handleApply}
-            disabled={batchToggleMutation.isPending}
+            disabled={batchToggleMutation.isPending || syncGuestMealsMutation.isPending}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-indigo-600 hover:from-amber-600 hover:to-indigo-700 text-xs font-bold text-white shadow-lg shadow-indigo-600/30 flex items-center gap-2 transition-all disabled:opacity-50"
           >
-            {batchToggleMutation.isPending ? (
+            {batchToggleMutation.isPending || syncGuestMealsMutation.isPending ? (
               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
             ) : (
               <Check className="w-4 h-4" />

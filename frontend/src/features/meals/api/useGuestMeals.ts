@@ -28,6 +28,17 @@ export interface BookGuestMealInput {
   guestCount: number
   unitRate: number
   remarks?: string | null
+  isAdminOverride?: boolean
+}
+
+export interface SyncBoarderGuestMealsInput {
+  boarderId: string
+  flatId?: string | null
+  mealDate: string
+  guests: Record<MealSessionType, number>
+  rates: Record<MealSessionType, number>
+  remarks?: string | null
+  isAdminOverride?: boolean
 }
 
 const STORAGE_KEY = 'bachelor_erp_guest_meal_bookings'
@@ -178,6 +189,169 @@ export function useGuestMealBookings(options?: { boarderId?: string; mealDate?: 
   })
 }
 
+async function cancelSessionGuestBookings(params: {
+  boarderId?: string
+  mealDate: string
+  session: MealSessionType
+  bookingId?: string
+}) {
+  const { boarderId, mealDate, session, bookingId } = params
+  const local = getLocalGuestMeals()
+  const updated = local.map((b) => {
+    if (
+      (bookingId && b.id === bookingId) ||
+      (boarderId && b.boarder_id === boarderId && b.meal_date === mealDate && b.session === session)
+    ) {
+      return { ...b, status: 'CANCELLED' as const }
+    }
+    return b
+  })
+  saveLocalGuestMeals(updated)
+
+  if (isSupabaseConfigured) {
+    try {
+      if (bookingId && isUUID(bookingId)) {
+        await supabase
+          .from('guest_meal_bookings')
+          .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
+          .eq('id', bookingId)
+      }
+
+      if (boarderId && isUUID(boarderId)) {
+        await supabase
+          .from('guest_meal_bookings')
+          .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
+          .eq('boarder_id', boarderId)
+          .eq('meal_date', mealDate)
+          .eq('session', session)
+          .eq('status', 'CONFIRMED')
+      }
+    } catch (err) {
+      console.warn('Could not cancel guest meal booking on Supabase:', err)
+    }
+  }
+}
+
+async function upsertSingleGuestBooking(input: BookGuestMealInput): Promise<GuestMealBooking | null> {
+  const dateStatus = getDateMealStatus(input.mealDate)
+  const bypassActive = isCutoffBypassActive()
+
+  if (dateStatus.isLockedForBoarder && !bypassActive && !input.isAdminOverride) {
+    throw new Error('রাত ১০:০০ টার কাটঅফ সময় অতিক্রান্ত হওয়ায় গেস্ট মিল বুকিং করা সম্ভব নয়।')
+  }
+
+  if (input.guestCount <= 0) {
+    await cancelSessionGuestBookings({
+      boarderId: input.boarderId,
+      mealDate: input.mealDate,
+      session: input.session,
+    })
+    return null
+  }
+
+  const totalAmount = Number((input.guestCount * input.unitRate).toFixed(2))
+  let finalId = `gmb-${Date.now()}-${input.session}`
+
+  if (isSupabaseConfigured && isUUID(input.boarderId)) {
+    try {
+      const { data: existingRows } = await supabase
+        .from('guest_meal_bookings')
+        .select('id')
+        .eq('boarder_id', input.boarderId)
+        .eq('meal_date', input.mealDate)
+        .eq('session', input.session)
+        .eq('status', 'CONFIRMED')
+        .limit(1)
+
+      if (existingRows && existingRows.length > 0) {
+        const existingId = existingRows[0].id
+        const { data: updated, error: updErr } = await supabase
+          .from('guest_meal_bookings')
+          .update({
+            guest_count: input.guestCount,
+            unit_rate: input.unitRate,
+            total_amount: totalAmount,
+            remarks: input.remarks || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existingId)
+          .select('id')
+          .single()
+
+        if (!updErr && updated?.id) {
+          finalId = updated.id
+        }
+      } else {
+        const insertPayload: Record<string, any> = {
+          boarder_id: input.boarderId,
+          meal_date: input.mealDate,
+          session: input.session,
+          guest_count: input.guestCount,
+          unit_rate: input.unitRate,
+          total_amount: totalAmount,
+          remarks: input.remarks || null,
+          status: 'CONFIRMED',
+        }
+        if (isUUID(input.flatId)) {
+          insertPayload.flat_id = input.flatId
+        }
+
+        const { data, error } = await supabase
+          .from('guest_meal_bookings')
+          .insert(insertPayload)
+          .select('id')
+          .single()
+
+        if (!error && data?.id) {
+          finalId = data.id
+        }
+      }
+    } catch (err) {
+      console.warn('Could not sync guest meal to Supabase:', err)
+    }
+  }
+
+  const newBooking: GuestMealBooking = {
+    id: finalId,
+    boarder_id: input.boarderId,
+    flat_id: input.flatId || null,
+    meal_date: input.mealDate,
+    session: input.session,
+    guest_count: input.guestCount,
+    unit_rate: input.unitRate,
+    total_amount: totalAmount,
+    remarks: input.remarks || null,
+    status: 'CONFIRMED',
+    created_at: new Date().toISOString(),
+  }
+
+  const currentLocal = getLocalGuestMeals().filter((b) => {
+    if (
+      b.boarder_id === input.boarderId &&
+      b.meal_date === input.mealDate &&
+      b.session === input.session
+    ) {
+      return false
+    }
+    return b.id !== finalId
+  })
+  saveLocalGuestMeals([newBooking, ...currentLocal])
+
+  return newBooking
+}
+
+function invalidateAllGuestMealQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ['guest-meal-bookings'] })
+  queryClient.invalidateQueries({ queryKey: ['boarder-meal-selections'] })
+  queryClient.invalidateQueries({ queryKey: ['kitchen-meals-summary'] })
+  queryClient.invalidateQueries({ queryKey: ['kitchen-flat-boarders'] })
+  queryClient.invalidateQueries({ queryKey: ['boarder-guest-meals-detail'] })
+  queryClient.invalidateQueries({ queryKey: ['boarder-detail-meal-selections'] })
+  queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
+  queryClient.invalidateQueries({ queryKey: ['monthly-meal-billing-preview'] })
+  queryClient.invalidateQueries({ queryKey: ['boarder'] })
+}
+
 /**
  * Mutation to book new guest meals
  */
@@ -186,112 +360,40 @@ export function useBookGuestMealMutation() {
 
   return useMutation({
     mutationFn: async (input: BookGuestMealInput) => {
-      // Validate cutoff time (unless cutoff bypass is active)
-      const dateStatus = getDateMealStatus(input.mealDate)
-      const bypassActive = isCutoffBypassActive()
-
-      if (dateStatus.isLockedForBoarder && !bypassActive) {
-        throw new Error('রাত ১০:০০ টার কাটঅফ সময় অতিক্রান্ত হওয়ায় গেস্ট মিল বুকিং করা সম্ভব নয়।')
-      }
-
-      const totalAmount = Number((input.guestCount * input.unitRate).toFixed(2))
-      let finalId = `gmb-${Date.now()}`
-
-      if (isSupabaseConfigured && isUUID(input.boarderId)) {
-        try {
-          // Check if an active booking already exists for this boarder, date and session
-          const { data: existingRows } = await supabase
-            .from('guest_meal_bookings')
-            .select('id')
-            .eq('boarder_id', input.boarderId)
-            .eq('meal_date', input.mealDate)
-            .eq('session', input.session)
-            .eq('status', 'CONFIRMED')
-            .limit(1)
-
-          if (existingRows && existingRows.length > 0) {
-            // Update the existing booking instead of inserting a duplicate!
-            const existingId = existingRows[0].id
-            const { data: updated, error: updErr } = await supabase
-              .from('guest_meal_bookings')
-              .update({
-                guest_count: input.guestCount,
-                unit_rate: input.unitRate,
-                total_amount: totalAmount,
-                remarks: input.remarks || null,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', existingId)
-              .select('id')
-              .single()
-
-            if (!updErr && updated?.id) {
-              finalId = updated.id
-            }
-          } else {
-            // Insert new booking
-            const insertPayload: Record<string, any> = {
-              boarder_id: input.boarderId,
-              meal_date: input.mealDate,
-              session: input.session,
-              guest_count: input.guestCount,
-              unit_rate: input.unitRate,
-              total_amount: totalAmount,
-              remarks: input.remarks || null,
-              status: 'CONFIRMED',
-            }
-            if (isUUID(input.flatId)) {
-              insertPayload.flat_id = input.flatId
-            }
-
-            const { data, error } = await supabase
-              .from('guest_meal_bookings')
-              .insert(insertPayload)
-              .select('id')
-              .single()
-
-            if (!error && data?.id) {
-              finalId = data.id
-            }
-          }
-        } catch (err) {
-          console.warn('Could not sync guest meal to Supabase:', err)
-        }
-      }
-
-      const newBooking: GuestMealBooking = {
-        id: finalId,
-        boarder_id: input.boarderId,
-        flat_id: input.flatId || null,
-        meal_date: input.mealDate,
-        session: input.session,
-        guest_count: input.guestCount,
-        unit_rate: input.unitRate,
-        total_amount: totalAmount,
-        remarks: input.remarks || null,
-        status: 'CONFIRMED',
-        created_at: new Date().toISOString(),
-      }
-
-      // Update localStorage cleanly: remove any existing entry for this boarder, date & session
-      const currentLocal = getLocalGuestMeals().filter((b) => {
-        if (
-          b.boarder_id === input.boarderId &&
-          b.meal_date === input.mealDate &&
-          b.session === input.session
-        ) {
-          return false
-        }
-        return b.id !== finalId
-      })
-      saveLocalGuestMeals([newBooking, ...currentLocal])
-
-      return newBooking
+      return upsertSingleGuestBooking(input)
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guest-meal-bookings'] })
-      queryClient.invalidateQueries({ queryKey: ['boarder-meal-selections'] })
-      queryClient.invalidateQueries({ queryKey: ['kitchen-meals'] })
+      invalidateAllGuestMealQueries(queryClient)
+    },
+  })
+}
+
+/**
+ * Mutation for Admin/Manager to synchronize (add/increase/decrease/cancel) guest meal counts
+ * across Breakfast, Lunch, and Dinner on a specific date.
+ */
+export function useSyncBoarderGuestMealsMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: SyncBoarderGuestMealsInput) => {
+      const sessions: MealSessionType[] = ['BREAKFAST', 'LUNCH', 'DINNER']
+      for (const session of sessions) {
+        await upsertSingleGuestBooking({
+          boarderId: input.boarderId,
+          flatId: input.flatId,
+          mealDate: input.mealDate,
+          session,
+          guestCount: Math.max(0, Number(input.guests[session]) || 0),
+          unitRate: Number(input.rates[session]) || 0,
+          remarks: input.remarks || 'এডমিন/ম্যানেজার কর্তৃক গেস্ট মিল',
+          isAdminOverride: input.isAdminOverride ?? true,
+        })
+      }
+      return { success: true }
+    },
+    onSuccess: () => {
+      invalidateAllGuestMealQueries(queryClient)
     },
   })
 }
@@ -303,58 +405,23 @@ export function useCancelGuestMealMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (booking: GuestMealBooking) => {
-      // Validate cutoff time (cannot cancel past or locked dates unless bypass is active)
+    mutationFn: async (booking: GuestMealBooking & { isAdminOverride?: boolean }) => {
       const dateStatus = getDateMealStatus(booking.meal_date)
       const bypassActive = isCutoffBypassActive()
 
-      if (dateStatus.isLockedForBoarder && !bypassActive) {
+      if (dateStatus.isLockedForBoarder && !bypassActive && !booking.isAdminOverride) {
         throw new Error('কাটঅফ সময় অতিক্রান্ত হওয়ায় এই গেস্ট মিল বাতিল করা সম্ভব নয়।')
       }
 
-      // Update localStorage: mark cancelled for this ID and any matching (boarder_id, meal_date, session)
-      const local = getLocalGuestMeals()
-      const updated = local.map((b) => {
-        if (
-          b.id === booking.id ||
-          (b.boarder_id === booking.boarder_id &&
-            b.meal_date === booking.meal_date &&
-            b.session === booking.session)
-        ) {
-          return { ...b, status: 'CANCELLED' as const }
-        }
-        return b
+      await cancelSessionGuestBookings({
+        boarderId: booking.boarder_id,
+        mealDate: booking.meal_date,
+        session: booking.session,
+        bookingId: booking.id,
       })
-      saveLocalGuestMeals(updated)
-
-      if (isSupabaseConfigured) {
-        try {
-          if (isUUID(booking.id)) {
-            await supabase
-              .from('guest_meal_bookings')
-              .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
-              .eq('id', booking.id)
-          }
-
-          // If there were any other confirmed bookings for this same session on this date, cancel them as well
-          if (booking.boarder_id && isUUID(booking.boarder_id)) {
-            await supabase
-              .from('guest_meal_bookings')
-              .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
-              .eq('boarder_id', booking.boarder_id)
-              .eq('meal_date', booking.meal_date)
-              .eq('session', booking.session)
-              .eq('status', 'CONFIRMED')
-          }
-        } catch (err) {
-          console.warn('Could not update guest meal booking on Supabase:', err)
-        }
-      }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['guest-meal-bookings'] })
-      queryClient.invalidateQueries({ queryKey: ['boarder-meal-selections'] })
-      queryClient.invalidateQueries({ queryKey: ['kitchen-meals'] })
+      invalidateAllGuestMealQueries(queryClient)
     },
   })
 }

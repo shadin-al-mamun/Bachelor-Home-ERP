@@ -152,10 +152,10 @@ export const MealEngineTabs: React.FC<MealEngineTabsProps> = ({
             <button
               onClick={() => setIsStaffMealControlOpen(true)}
               className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:border-indigo-500 text-indigo-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="যেকোনো বর্ডারের মিল অন বা অফ করুন"
+              title="যেকোনো বর্ডারের মিল অন/অফ ও গেস্ট মিল পরিচালনা করুন"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
-              <span>মিল অন/অফ পরিচালনা</span>
+              <span>মিল ও গেস্ট মিল নিয়ন্ত্রণ</span>
             </button>
           )}
 
