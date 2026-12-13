@@ -27,6 +27,7 @@ import {
   type ExtendedAccountTransfer,
 } from './api/useFinance'
 import { useExpenseAccounts } from '@/features/expenses/api/useExpenses'
+import { getVisibleFinancialAccounts } from '@/features/billing/api/useReceipts'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import AddTransferModal from './components/AddTransferModal'
 import TransferRejectModal from './components/TransferRejectModal'
@@ -65,7 +66,25 @@ export const AccountTransfersPage: React.FC = () => {
 
   const { data: transfers = [], isLoading, refetch, isRefetching } = useAccountTransfers(filters)
   const { data: accounts = [] } = useExpenseAccounts()
+  const visibleAccounts = useMemo(
+    () => getVisibleFinancialAccounts(accounts, profile),
+    [accounts, profile]
+  )
+  const visibleAccountIds = useMemo(
+    () => new Set(visibleAccounts.map((a) => a.id)),
+    [visibleAccounts]
+  )
   const reviewMutation = useReviewTransferMutation()
+
+  const visibleTransfers = useMemo(() => {
+    if (isAdmin) return transfers
+    return transfers.filter(
+      (t) =>
+        visibleAccountIds.has(t.from_account_id) ||
+        visibleAccountIds.has(t.to_account_id) ||
+        (profile?.id && t.created_by === profile.id)
+    )
+  }, [transfers, isAdmin, visibleAccountIds, profile?.id])
 
   // Calculate Metrics (Only APPROVED transfers affect actual settled volume; track PENDING separately)
   const metrics = useMemo(() => {
@@ -76,7 +95,7 @@ export const AccountTransfersPage: React.FC = () => {
     let pendingCount = 0
     let pendingVolume = 0
 
-    transfers.forEach((t) => {
+    visibleTransfers.forEach((t) => {
       if (t.status === 'PENDING') {
         pendingCount += 1
         pendingVolume += t.amount
@@ -95,7 +114,7 @@ export const AccountTransfersPage: React.FC = () => {
       }
     })
 
-    const totalLiquidBalance = accounts.reduce((sum, a) => sum + a.current_balance, 0)
+    const totalLiquidBalance = visibleAccounts.reduce((sum, a) => sum + a.current_balance, 0)
 
     return {
       totalVolume,
@@ -106,7 +125,7 @@ export const AccountTransfersPage: React.FC = () => {
       pendingCount,
       pendingVolume,
     }
-  }, [transfers, accounts])
+  }, [visibleTransfers, visibleAccounts])
 
   const handleConfirmReceive = async (transfer: ExtendedAccountTransfer) => {
     setReviewError(null)
@@ -197,38 +216,47 @@ export const AccountTransfersPage: React.FC = () => {
           <div className="flex items-center gap-3">
             <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 uppercase tracking-wider">
               <Wallet className="w-3.5 h-3.5 text-cyan-400" />
-              সক্রিয় আর্থিক একাউন্টগুলোর লাইভ ব্যালেন্স
+              {isAdmin ? 'সক্রিয় আর্থিক একাউন্টগুলোর লাইভ ব্যালেন্স' : 'আপনার নির্ধারিত ক্যাশ একাউন্টের ব্যালেন্স'}
             </span>
-            <button
-              onClick={() => {
-                setEditingAccount(null)
-                setIsCreateAccountModalOpen(true)
-              }}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300 transition-colors bg-cyan-950/40 border border-cyan-800/50 px-2 py-0.5 rounded-lg"
-            >
-              <Plus className="w-3 h-3" />
-              নতুন অ্যাকাউন্ট
-            </button>
+            {isAdmin && (
+              <button
+                onClick={() => {
+                  setEditingAccount(null)
+                  setIsCreateAccountModalOpen(true)
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-400 hover:text-cyan-300 transition-colors bg-cyan-950/40 border border-cyan-800/50 px-2 py-0.5 rounded-lg"
+              >
+                <Plus className="w-3 h-3" />
+                নতুন অ্যাকাউন্ট
+              </button>
+            )}
           </div>
           <span className="text-xs text-slate-400 font-mono">
-            সর্বমোট তারল্য: <span className="text-emerald-400 font-bold">৳{metrics.totalLiquidBalance.toLocaleString('en-IN')}</span>
+            {isAdmin ? 'সর্বমোট তারল্য:' : 'আপনার মোট ক্যাশ:'}{' '}
+            <span className="text-emerald-400 font-bold">৳{metrics.totalLiquidBalance.toLocaleString('en-IN')}</span>
           </span>
         </div>
 
-        {accounts.length === 0 ? (
+        {visibleAccounts.length === 0 ? (
           <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 text-center space-y-3">
-            <p className="text-xs text-slate-400">কোনো সক্রিয় আর্থিক একাউন্ট পাওয়া যায়নি। নগদ ক্যাশ বা ব্যাংক একাউন্ট তৈরি করুন।</p>
-            <button
-              onClick={() => setIsCreateAccountModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              অ্যাকাউন্ট তৈরি করুন
-            </button>
+            <p className="text-xs text-slate-400">
+              {isAdmin
+                ? 'কোনো সক্রিয় আর্থিক একাউন্ট পাওয়া যায়নি। নগদ ক্যাশ বা ব্যাংক একাউন্ট তৈরি করুন।'
+                : 'আপনার নামে কোনো নির্ধারিত ক্যাশ একাউন্ট পাওয়া যায়নি।'}
+            </p>
+            {isAdmin && (
+              <button
+                onClick={() => setIsCreateAccountModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                অ্যাকাউন্ট তৈরি করুন
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {accounts.map((acc) => (
+            {visibleAccounts.map((acc) => (
             <div
               key={acc.id}
               className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800/80 hover:border-slate-700 transition-all space-y-2"
@@ -251,16 +279,18 @@ export const AccountTransfersPage: React.FC = () => {
                   <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-800 text-slate-300">
                     {acc.account_type === 'CASH_MANAGER' ? 'ক্যাশ' : acc.account_type === 'BANK' ? 'ব্যাংক' : 'MFS'}
                   </span>
-                  <button
-                    onClick={() => {
-                      setEditingAccount(acc)
-                      setIsCreateAccountModalOpen(true)
-                    }}
-                    className="p-1 rounded-md text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
-                    title="একাউন্টের নাম বা ব্যালেন্স পরিবর্তন করুন"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => {
+                        setEditingAccount(acc)
+                        setIsCreateAccountModalOpen(true)
+                      }}
+                      className="p-1 rounded-md text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition-colors"
+                      title="একাউন্টের নাম বা ব্যালেন্স পরিবর্তন করুন"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="pt-1 flex items-baseline justify-between border-t border-slate-800/60">
@@ -430,7 +460,7 @@ export const AccountTransfersPage: React.FC = () => {
           <div className="w-8 h-8 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin" />
           <p className="text-xs text-slate-400 font-medium">স্থানান্তরের তালিকা লোড হচ্ছে...</p>
         </div>
-      ) : transfers.length === 0 ? (
+      ) : visibleTransfers.length === 0 ? (
         <div className="glass-card p-12 rounded-3xl border border-slate-800/80 text-center space-y-3">
           <ArrowRightLeft className="w-12 h-12 text-slate-600 mx-auto stroke-1" />
           <h3 className="text-base font-bold text-white">কোনো ফান্ড স্থানান্তর পাওয়া যায়নি</h3>
@@ -466,7 +496,7 @@ export const AccountTransfersPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-medium">
-                {transfers.map((transfer) => {
+                {visibleTransfers.map((transfer) => {
                   const isPending = transfer.status === 'PENDING'
                   const isRejected = transfer.status === 'REJECTED'
                   const isThisApproving = approvingId === transfer.id && reviewMutation.isPending

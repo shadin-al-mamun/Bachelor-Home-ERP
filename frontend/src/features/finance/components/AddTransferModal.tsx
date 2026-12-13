@@ -98,6 +98,14 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
   const toAccount = accounts.find((a) => a.id === toAccountId)
   const parsedAmount = parseFloat(amount) || 0
 
+  // Managers must NEVER see balances of accounts outside their own visible cash box
+  const canViewAccountBalance = (accId?: string | null) => {
+    if (!accId) return false
+    if (isAdmin) return true
+    return availableSourceAccounts.some((a) => a.id === accId)
+  }
+  const canSeeToBalance = canViewAccountBalance(toAccount?.id)
+
   const availableFromBalance = fromAccount
     ? Math.max(0, Number(fromAccount.current_balance || 0) - pendingOutgoing)
     : 0
@@ -288,13 +296,14 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                   <Wallet className="w-3.5 h-3.5 text-emerald-400" />
                   গন্তব্য একাউন্ট (টাকা যোগ হবে) <span className="text-rose-400">*</span>
                 </span>
-                {toAccount && (
+                {toAccount && canSeeToBalance && (
                   <span className="text-[10px] text-slate-400 font-mono">
                     ব্যালেন্স: ৳{toAccount.current_balance.toLocaleString('en-IN')}
                   </span>
                 )}
               </label>
               <select
+                aria-label="গন্তব্য একাউন্ট"
                 value={toAccountId}
                 onChange={(e) => setToAccountId(e.target.value)}
                 required
@@ -302,7 +311,9 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
               >
                 {availableDestAccounts.map((a) => (
                   <option key={a.id} value={a.id} className="bg-slate-900 text-white">
-                    {a.account_name} — ৳{a.current_balance.toLocaleString('en-IN')}
+                    {canViewAccountBalance(a.id)
+                      ? `${a.account_name} — ৳${a.current_balance.toLocaleString('en-IN')}`
+                      : a.account_name}
                   </option>
                 ))}
               </select>
@@ -346,12 +357,19 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                     {isAdmin ? 'গন্তব্যে জমা' : 'অনুমোদন পেলে গন্তব্যে জমা'}
                   </span>
                   <p className="font-semibold text-white truncate">{toAccount.account_name}</p>
-                  <p className="font-mono text-xs text-slate-400">
-                    ৳{toAccount.current_balance.toLocaleString('en-IN')} ➜{' '}
-                    <span className="text-emerald-400 font-semibold">
-                      ৳{(toAccount.current_balance + parsedAmount).toLocaleString('en-IN')}
-                    </span>
-                  </p>
+                  {canSeeToBalance ? (
+                    <p className="font-mono text-xs text-slate-400">
+                      ৳{toAccount.current_balance.toLocaleString('en-IN')} ➜{' '}
+                      <span className="text-emerald-400 font-semibold">
+                        ৳{(toAccount.current_balance + parsedAmount).toLocaleString('en-IN')}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="font-mono text-xs text-emerald-400 font-semibold">
+                      +৳{parsedAmount > 0 ? parsedAmount.toLocaleString('en-IN') : '০'}{' '}
+                      <span className="text-[10px] text-slate-500 font-sans">(ব্যালেন্স সংরক্ষিত)</span>
+                    </p>
+                  )}
                 </div>
               </div>
 
