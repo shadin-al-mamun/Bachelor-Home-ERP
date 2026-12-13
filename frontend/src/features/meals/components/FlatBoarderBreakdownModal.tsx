@@ -84,21 +84,21 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
-      <div className="relative w-full max-w-3xl my-6 bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-5">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+      <div className="relative w-full min-w-0 max-w-3xl my-auto bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-7 shadow-2xl space-y-4 sm:space-y-5">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+        <div className="flex items-start sm:items-center justify-between gap-2 pb-4 border-b border-slate-800">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
               <Users className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span>{flatName}</span>
                 <span className="text-xs font-normal text-slate-400">({buildingName})</span>
               </h2>
-              <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
-                <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+              <p className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                 <span>তারিখ: {mealDate}</span>
                 <span>•</span>
                 <span>মোট বর্ডার: {boarders.length} জন</span>
@@ -107,14 +107,15 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Quick Headcount Summary Pills */}
-        <div className="grid grid-cols-4 gap-2 text-center text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
           <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/30">
             <div className="text-[10px] font-semibold text-amber-400">🍳 নাস্তা (০.৫ মিল)</div>
             <div className="text-base font-bold font-mono text-amber-300 mt-0.5">
@@ -146,19 +147,27 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
 
         {/* Staff Quick Action Hint */}
         {canManage && (
-          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>আইকনে ক্লিক করে সরাসরি অন/অফ করতে পারেন অথবা "মিল কন্ট্রোল" বাটনে ক্লিক করুন।</span>
+          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>আইকনে ক্লিক করে সরাসরি অন/অফ করতে পারেন অথবা &quot;মিল কন্ট্রোল&quot; বাটনে ক্লিক করুন।</span>
             </span>
-            <span className="text-[10px] font-mono text-amber-400 font-bold uppercase">
+            <span className="text-[10px] font-mono text-amber-400 font-bold uppercase shrink-0">
               Staff Bypass Active
             </span>
           </div>
         )}
 
+        {/* Mobile Horizontal Scroll Hint */}
+        <div className="sm:hidden text-[10px] text-slate-400 text-center">
+          ← ডানে-বামে ও উপরে-নিচে স্ক্রল করে সব কলাম দেখুন →
+        </div>
+
         {/* Boarder Breakdown Table */}
-        <div className="rounded-2xl border border-slate-800 overflow-hidden bg-slate-950/60 max-h-96 overflow-y-auto">
+        <div
+          data-testid="flat-boarder-table-scroll"
+          className="rounded-2xl border border-slate-800 bg-slate-950/60 max-h-[55vh] sm:max-h-96 overflow-x-auto overflow-y-auto touch-pan-x touch-pan-y overscroll-contain"
+        >
           {isLoading ? (
             <div className="p-8 text-center text-xs text-slate-400">লোড হচ্ছে...</div>
           ) : boarders.length === 0 ? (
@@ -166,15 +175,15 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
               এই ফ্ল্যাটে বর্তমানে কোনো বর্ডার সক্রিয় নেই।
             </div>
           ) : (
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[660px] text-left text-xs">
               <thead className="bg-slate-900 border-b border-slate-800 text-[11px] font-bold text-slate-400 uppercase tracking-wider sticky top-0 z-10">
                 <tr>
-                  <th className="py-2.5 px-3">বর্ডার ও রুম</th>
-                  <th className="py-2.5 px-2 text-center">🍳 নাস্তা (০.৫)</th>
-                  <th className="py-2.5 px-2 text-center">🍛 দুপুর (১.০)</th>
-                  <th className="py-2.5 px-2 text-center">🍲 রাত (১.০)</th>
-                  <th className="py-2.5 px-3 text-center">মোট মিল</th>
-                  {canManage && <th className="py-2.5 px-3 text-right">অ্যাকশন</th>}
+                  <th className="py-2.5 px-3 whitespace-nowrap">বর্ডার ও রুম</th>
+                  <th className="py-2.5 px-2 text-center whitespace-nowrap">🍳 নাস্তা (০.৫)</th>
+                  <th className="py-2.5 px-2 text-center whitespace-nowrap">🍛 দুপুর (১.০)</th>
+                  <th className="py-2.5 px-2 text-center whitespace-nowrap">🍲 রাত (১.০)</th>
+                  <th className="py-2.5 px-3 text-center whitespace-nowrap">মোট মিল</th>
+                  {canManage && <th className="py-2.5 px-3 text-right whitespace-nowrap">অ্যাকশন</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -196,7 +205,7 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
 
                   return (
                     <tr key={b.boarder_id} className="hover:bg-slate-900/40 transition-colors">
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-3 min-w-[190px]">
                         <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
                           <span>{b.boarder_name}</span>
                           {totalGuestCount > 0 && (
@@ -291,7 +300,7 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
                       </td>
 
                       {/* Total and Override info */}
-                      <td className="py-2.5 px-3 text-center">
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
                         <span className="font-mono font-bold text-white">
                           {bdrTotal}টি মিল
                         </span>
@@ -308,11 +317,11 @@ export const FlatBoarderBreakdownModal: React.FC<FlatBoarderBreakdownModalProps>
 
                       {/* Action Column */}
                       {canManage && (
-                        <td className="py-2.5 px-3 text-right">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setControlTarget({ boarderId: b.boarder_id })}
-                            className="px-2.5 py-1 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border border-indigo-500/30 text-[11px] font-semibold transition-colors cursor-pointer"
+                            className="px-2.5 py-1 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border border-indigo-500/30 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                           >
                             মিল ও গেস্ট নিয়ন্ত্রণ
                           </button>
