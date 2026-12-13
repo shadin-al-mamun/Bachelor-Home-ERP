@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
+import { getPreviousYearMonth } from '../utils/flatUtilityCalculation'
 
 export interface FlatVoucherItem {
   id: string
@@ -30,6 +31,11 @@ export interface FlatUtilityPreviewItem {
   boarders: FlatResidentItem[]
   total_voucher_amount: number
   vouchers: FlatVoucherItem[]
+  prev_prepaid_closing?: {
+    billing_month?: string
+    gas_closing: number
+    elec_closing: number
+  } | null
   existing_distribution?: {
     id: string
     is_billed: boolean
@@ -37,6 +43,11 @@ export interface FlatUtilityPreviewItem {
     cook_bill: number
     other_bill: number
     other_bill_per_head?: number
+    gas_opening?: number
+    gas_closing?: number
+    elec_opening?: number
+    elec_closing?: number
+    net_utility_amount?: number | null
   } | null
 }
 
@@ -49,6 +60,11 @@ export interface FlatConfigPayload {
   other_bill: number
   other_bill_per_head?: number
   grand_total_per_head: number
+  gas_opening?: number
+  gas_closing?: number
+  elec_opening?: number
+  elec_closing?: number
+  net_utility_amount?: number
 }
 
 export interface GenerateBatchFlatBillsParams {
@@ -61,6 +77,10 @@ export interface FlatRowInputState {
   seatCount: number
   cookBill: number
   otherBill: number
+  gasOpening?: number
+  gasClosing?: number
+  elecOpening?: number
+  elecClosing?: number
 }
 
 export function getFlatUtilityStorageKey(prefix: 'distribution' | 'inputs', billingMonth: string): string {
@@ -174,6 +194,8 @@ const MOCK_PREVIEW_DATA: FlatUtilityPreviewItem[] = [
 export function useFlatUtilityBillingPreview(billingMonth: string) {
   const normMonth = billingMonth.length === 7 ? `${billingMonth}-01` : billingMonth
   const monthPrefix = normMonth.slice(0, 7)
+  const prevMonthPrefix = getPreviousYearMonth(monthPrefix)
+  const prevStartDate = prevMonthPrefix ? `${prevMonthPrefix}-01` : ''
   const { profile, assignedFlats } = useAuthStore()
   const isManager = profile?.role === 'MANAGER'
 
@@ -182,6 +204,27 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
     queryFn: async (): Promise<FlatUtilityPreviewItem[]> => {
       const localDist = loadFlatUtilityDistributionFromStorage(monthPrefix)
       const localInputs = loadFlatUtilityInputsFromStorage(monthPrefix)
+      const prevLocalDist = prevMonthPrefix ? loadFlatUtilityDistributionFromStorage(prevMonthPrefix) : null
+      const prevLocalInputs = prevMonthPrefix ? loadFlatUtilityInputsFromStorage(prevMonthPrefix) : null
+
+      const resolvePrevClosing = (flatId: string, dbPrev?: FlatUtilityPreviewItem['prev_prepaid_closing']) => {
+        const gasClosing =
+          dbPrev?.gas_closing ??
+          prevLocalInputs?.[flatId]?.gasClosing ??
+          prevLocalDist?.[flatId]?.gas_closing ??
+          0
+        const elecClosing =
+          dbPrev?.elec_closing ??
+          prevLocalInputs?.[flatId]?.elecClosing ??
+          prevLocalDist?.[flatId]?.elec_closing ??
+          0
+        if (!dbPrev && gasClosing === 0 && elecClosing === 0) return null
+        return {
+          billing_month: dbPrev?.billing_month || prevStartDate,
+          gas_closing: Number(gasClosing) || 0,
+          elec_closing: Number(elecClosing) || 0,
+        }
+      }
 
       if (!isSupabaseConfigured) {
         let mockList = MOCK_PREVIEW_DATA
@@ -192,14 +235,20 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
         return mockList.map((mockItem) => {
           const savedDist = localDist?.[mockItem.flat_id]
           const savedInput = localInputs?.[mockItem.flat_id]
+          const prevPrepaid = resolvePrevClosing(mockItem.flat_id, mockItem.prev_prepaid_closing)
           if (savedDist || savedInput) {
             const cook = savedInput?.cookBill ?? savedDist?.cook_bill ?? mockItem.existing_distribution?.cook_bill ?? 600
             const other = savedInput?.otherBill ?? savedDist?.other_bill ?? mockItem.existing_distribution?.other_bill ?? 0
             const seats = savedInput?.seatCount ?? savedDist?.total_seats ?? mockItem.total_seats
             const otherPerHead = savedDist?.other_bill_per_head ?? (seats > 0 ? Math.round(other / seats) : 0)
+            const gasOpening = savedInput?.gasOpening ?? savedDist?.gas_opening ?? mockItem.existing_distribution?.gas_opening ?? 0
+            const gasClosing = savedInput?.gasClosing ?? savedDist?.gas_closing ?? mockItem.existing_distribution?.gas_closing ?? 0
+            const elecOpening = savedInput?.elecOpening ?? savedDist?.elec_opening ?? mockItem.existing_distribution?.elec_opening ?? 0
+            const elecClosing = savedInput?.elecClosing ?? savedDist?.elec_closing ?? mockItem.existing_distribution?.elec_closing ?? 0
             return {
               ...mockItem,
               total_seats: seats,
+              prev_prepaid_closing: prevPrepaid,
               existing_distribution: {
                 id: savedDist?.id || mockItem.existing_distribution?.id || `dist-${mockItem.flat_id}`,
                 is_billed: true,
@@ -207,10 +256,18 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
                 cook_bill: cook,
                 other_bill: other,
                 other_bill_per_head: otherPerHead,
+                gas_opening: gasOpening,
+                gas_closing: gasClosing,
+                elec_opening: elecOpening,
+                elec_closing: elecClosing,
+                net_utility_amount: savedDist?.net_utility_amount ?? mockItem.existing_distribution?.net_utility_amount ?? null,
               },
             }
           }
-          return mockItem
+          return {
+            ...mockItem,
+            prev_prepaid_closing: prevPrepaid,
+          }
         })
       }
 
@@ -228,21 +285,35 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
           return list.map((item) => {
             const savedDist = localDist?.[item.flat_id]
             const savedInput = localInputs?.[item.flat_id]
+            const prevPrepaid = resolvePrevClosing(item.flat_id, item.prev_prepaid_closing)
             if (savedDist || savedInput) {
               const cook = savedInput?.cookBill ?? savedDist?.cook_bill ?? item.existing_distribution?.cook_bill ?? 600
               const other = savedInput?.otherBill ?? savedDist?.other_bill ?? item.existing_distribution?.other_bill ?? 0
               const otherPerHead = savedDist?.other_bill_per_head ?? (item.total_seats > 0 ? Math.round(other / item.total_seats) : 0)
+              const gasOpening = savedInput?.gasOpening ?? savedDist?.gas_opening ?? item.existing_distribution?.gas_opening ?? 0
+              const gasClosing = savedInput?.gasClosing ?? savedDist?.gas_closing ?? item.existing_distribution?.gas_closing ?? 0
+              const elecOpening = savedInput?.elecOpening ?? savedDist?.elec_opening ?? item.existing_distribution?.elec_opening ?? 0
+              const elecClosing = savedInput?.elecClosing ?? savedDist?.elec_closing ?? item.existing_distribution?.elec_closing ?? 0
               return {
                 ...item,
+                prev_prepaid_closing: prevPrepaid,
                 existing_distribution: {
                   ...(item.existing_distribution || { id: `dist-${item.flat_id}`, is_billed: true, per_seat_amount: 0 }),
                   cook_bill: cook,
                   other_bill: other,
                   other_bill_per_head: otherPerHead,
+                  gas_opening: gasOpening,
+                  gas_closing: gasClosing,
+                  elec_opening: elecOpening,
+                  elec_closing: elecClosing,
+                  net_utility_amount: savedDist?.net_utility_amount ?? item.existing_distribution?.net_utility_amount ?? null,
                 },
               }
             }
-            return item
+            return {
+              ...item,
+              prev_prepaid_closing: prevPrepaid,
+            }
           })
         }
       } catch (e) {
@@ -255,7 +326,7 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
       const lastDay = new Date(dateObj.getFullYear(), dateObj.getMonth() + 1, 0).getDate()
       const endDate = `${normMonth.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`
 
-      const [flatsRes, roomsRes, seatsRes, allocationsRes, expensesRes, distributionsRes] = await Promise.all([
+      const [flatsRes, roomsRes, seatsRes, allocationsRes, expensesRes, distributionsRes, prevDistributionsRes] = await Promise.all([
         supabase.from('flats').select('id, flat_code, name, floor_number, building:buildings(name)').eq('status', 'ACTIVE'),
         supabase.from('rooms').select('id, flat_id, seats(id, seat_code, status)'),
         supabase.from('seats').select('id, seat_code, status, room:rooms(id, flat_id)').neq('status', 'INACTIVE'),
@@ -273,6 +344,12 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
           .from('flat_monthly_distributions')
           .select('id, flat_id, is_billed, per_seat_amount, breakdown')
           .eq('billing_month', startDate),
+        prevStartDate
+          ? supabase
+              .from('flat_monthly_distributions')
+              .select('flat_id, billing_month, breakdown')
+              .eq('billing_month', prevStartDate)
+          : Promise.resolve({ data: [] as any[] }),
       ])
 
       const rawFlats = flatsRes.data || []
@@ -282,6 +359,16 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
       const allocations = allocationsRes.data || []
       const expenses = expensesRes.data || []
       const distributions = distributionsRes.data || []
+      const prevDistributions = (prevDistributionsRes as any)?.data || []
+
+      const prevClosingMap = new Map<string, { billing_month?: string; gas_closing: number; elec_closing: number }>()
+      prevDistributions.forEach((d: any) => {
+        prevClosingMap.set(d.flat_id, {
+          billing_month: d.billing_month,
+          gas_closing: Number(d.breakdown?.gas_closing) || 0,
+          elec_closing: Number(d.breakdown?.elec_closing) || 0,
+        })
+      })
 
       // Build seat and allocation maps
       const seatToFlatMap = new Map<string, { flatId: string; seatCode: string }>()
@@ -356,6 +443,12 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
           cook_bill: Number(d.breakdown?.cook_bill) || 0,
           other_bill: otherBillTotal,
           other_bill_per_head: otherBillPerHead,
+          gas_opening: Number(d.breakdown?.gas_opening) || 0,
+          gas_closing: Number(d.breakdown?.gas_closing) || 0,
+          elec_opening: Number(d.breakdown?.elec_opening) || 0,
+          elec_closing: Number(d.breakdown?.elec_closing) || 0,
+          net_utility_amount:
+            d.breakdown?.net_utility_amount !== undefined ? Number(d.breakdown.net_utility_amount) : null,
         })
       })
 
@@ -371,6 +464,12 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
               cook_bill: Number(item.cook_bill) || 0,
               other_bill: Number(item.other_bill) || 0,
               other_bill_per_head: Number(item.other_bill_per_head) || 0,
+              gas_opening: Number(item.gas_opening) || 0,
+              gas_closing: Number(item.gas_closing) || 0,
+              elec_opening: Number(item.elec_opening) || 0,
+              elec_closing: Number(item.elec_closing) || 0,
+              net_utility_amount:
+                item.net_utility_amount !== undefined ? Number(item.net_utility_amount) : null,
             })
           } else {
             if (!existing.other_bill && item.other_bill) {
@@ -402,6 +501,7 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
           boarders,
           total_voucher_amount: totalVoucherAmount,
           vouchers,
+          prev_prepaid_closing: resolvePrevClosing(f.id, prevClosingMap.get(f.id) || null),
           existing_distribution: distMap.get(f.id) || null,
         }
       })
@@ -427,11 +527,24 @@ export function useGenerateBatchFlatUtilityBills() {
           c.other_bill_per_head !== undefined
             ? c.other_bill_per_head
             : Math.round(Number(c.other_bill || 0) / seatCount)
+        const gasOpening = Number(c.gas_opening || 0)
+        const gasClosing = Number(c.gas_closing || 0)
+        const elecOpening = Number(c.elec_opening || 0)
+        const elecClosing = Number(c.elec_closing || 0)
+        const netUtility =
+          c.net_utility_amount !== undefined
+            ? Number(c.net_utility_amount)
+            : Math.max(0, Number(c.total_voucher_amount || 0) + gasOpening + elecOpening - gasClosing - elecClosing)
 
         distMapToSave[c.flat_id] = {
           flat_id: c.flat_id,
           total_seats: seatCount,
           total_voucher_amount: c.total_voucher_amount,
+          gas_opening: gasOpening,
+          gas_closing: gasClosing,
+          elec_opening: elecOpening,
+          elec_closing: elecClosing,
+          net_utility_amount: netUtility,
           utility_per_head: c.utility_per_head,
           cook_bill: c.cook_bill,
           other_bill: c.other_bill,
@@ -444,6 +557,10 @@ export function useGenerateBatchFlatUtilityBills() {
           seatCount: seatCount,
           cookBill: c.cook_bill,
           otherBill: c.other_bill,
+          gasOpening,
+          gasClosing,
+          elecOpening,
+          elecClosing,
         }
       })
       saveFlatUtilityDistributionToStorage(monthPrefix, distMapToSave)
@@ -473,6 +590,15 @@ export function useGenerateBatchFlatUtilityBills() {
               ? config.other_bill_per_head
               : Math.round(Number(config.other_bill || 0) / seatCount)
 
+          const gasOpening = Number(config.gas_opening || 0)
+          const gasClosing = Number(config.gas_closing || 0)
+          const elecOpening = Number(config.elec_opening || 0)
+          const elecClosing = Number(config.elec_closing || 0)
+          const netUtility =
+            config.net_utility_amount !== undefined
+              ? Number(config.net_utility_amount)
+              : Math.max(0, Number(config.total_voucher_amount || 0) + gasOpening + elecOpening - gasClosing - elecClosing)
+
           return {
             flat_id: config.flat_id,
             billing_month: normMonth,
@@ -483,6 +609,11 @@ export function useGenerateBatchFlatUtilityBills() {
             billed_at: new Date().toISOString(),
             breakdown: {
               vouchers_total: config.total_voucher_amount,
+              gas_opening: gasOpening,
+              gas_closing: gasClosing,
+              elec_opening: elecOpening,
+              elec_closing: elecClosing,
+              net_utility_amount: netUtility,
               utility_per_head: config.utility_per_head,
               cook_bill: config.cook_bill,
               other_bill: config.other_bill,
@@ -548,7 +679,16 @@ export function useGenerateBatchFlatUtilityBills() {
             ? config.grand_total_per_head
             : effectiveUtility + Number(config.cook_bill || 0) + otherBillPerHead
 
-        const desc = `${normMonth.slice(0, 7)} — ফ্ল্যাট বিবিধ বিল (ইউটিলিটি: ৳${effectiveUtility}, বাবুর্চি: ৳${config.cook_bill}${
+        const hasPrepaid =
+          Number(config.gas_opening || 0) +
+            Number(config.gas_closing || 0) +
+            Number(config.elec_opening || 0) +
+            Number(config.elec_closing || 0) >
+          0
+
+        const desc = `${normMonth.slice(0, 7)} — ফ্ল্যাট বিবিধ বিল (ইউটিলিটি${
+          hasPrepaid ? ' [মিটার সমন্বয়]' : ''
+        }: ৳${effectiveUtility}, বাবুর্চি: ৳${config.cook_bill}${
           otherBillPerHead > 0 ? `, অন্যান্য: ৳${otherBillPerHead}` : ''
         })`
 

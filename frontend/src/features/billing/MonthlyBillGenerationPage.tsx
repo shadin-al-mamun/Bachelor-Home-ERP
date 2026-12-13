@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import {
   Zap,
+  Flame,
   UtensilsCrossed,
   Building2,
   PlusCircle,
@@ -45,14 +46,15 @@ import {
 } from '@/features/meals/api/useMealSettingsAndRates'
 import { MonthPickerControl } from './components/MonthPickerControl'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
+import {
+  buildInitialFlatRowState,
+  computeFlatUtilityBreakdown,
+  type FlatRowPrepaidInputState,
+} from './utils/flatUtilityCalculation'
 
 type BillingTab = 'rent' | 'meals' | 'flat-utility' | 'other'
 
-interface FlatRowState {
-  seatCount: number
-  cookBill: number
-  otherBill: number
-}
+type FlatRowState = FlatRowPrepaidInputState
 
 export const MonthlyBillGenerationPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -224,31 +226,12 @@ export const MonthlyBillGenerationPage: React.FC = () => {
 
       const nextState: Record<string, FlatRowState> = {}
       flatsData.forEach((flat) => {
-        const savedInput = storedInputs?.[flat.flat_id]
-        const savedDist = storedDist?.[flat.flat_id]
-
-        const existingCook =
-          savedInput?.cookBill ??
-          savedDist?.cook_bill ??
-          flat.existing_distribution?.cook_bill ??
-          (globalCookBill === '' ? 600 : globalCookBill)
-
-        const existingOther =
-          savedInput?.otherBill ??
-          savedDist?.other_bill ??
-          flat.existing_distribution?.other_bill ??
-          0
-
-        const effectiveSeats =
-          savedInput?.seatCount ??
-          savedDist?.total_seats ??
-          (flat.total_seats > 0 ? flat.total_seats : (flat.active_boarders_count || 1))
-
-        nextState[flat.flat_id] = {
-          seatCount: effectiveSeats,
-          cookBill: existingCook,
-          otherBill: existingOther,
-        }
+        nextState[flat.flat_id] = buildInitialFlatRowState(
+          flat,
+          storedInputs?.[flat.flat_id],
+          storedDist?.[flat.flat_id],
+          globalCookBill === '' ? 600 : globalCookBill
+        )
       })
       setFlatInputs(nextState)
     }
@@ -260,7 +243,15 @@ export const MonthlyBillGenerationPage: React.FC = () => {
     value: number
   ) => {
     setFlatInputs((prev) => {
-      const current = prev[flatId] || { seatCount: 1, cookBill: 600, otherBill: 0 }
+      const current = prev[flatId] || {
+        seatCount: 1,
+        cookBill: 600,
+        otherBill: 0,
+        gasOpening: 0,
+        gasClosing: 0,
+        elecOpening: 0,
+        elecClosing: 0,
+      }
       const updated = {
         ...prev,
         [flatId]: {
@@ -278,11 +269,7 @@ export const MonthlyBillGenerationPage: React.FC = () => {
     setFlatInputs((prev) => {
       const updated: Record<string, FlatRowState> = {}
       flatsData.forEach((f) => {
-        const current = prev[f.flat_id] || {
-          seatCount: f.total_seats || 1,
-          cookBill: globalCookBill,
-          otherBill: 0,
-        }
+        const current = prev[f.flat_id] || buildInitialFlatRowState(f, undefined, undefined, globalCookBill)
         updated[f.flat_id] = { ...current, cookBill: globalCookBill }
       })
       saveFlatUtilityInputsToStorage(utilityBillingMonth, updated)
@@ -293,26 +280,32 @@ export const MonthlyBillGenerationPage: React.FC = () => {
   const handleGenerateBatchUtilityBills = async () => {
     setUtilityStatus(null)
     const flatConfigs: FlatConfigPayload[] = flatsData.map((flat) => {
-      const state = flatInputs[flat.flat_id] || {
-        seatCount: flat.total_seats > 0 ? flat.total_seats : flat.active_boarders_count || 1,
-        cookBill: 600,
-        otherBill: 0,
-      }
-      const seatCount = state.seatCount > 0 ? state.seatCount : 1
-      const utilityPerHead = Math.round(flat.total_voucher_amount / seatCount)
-      const otherBillTotal = Number(state.otherBill || 0)
-      const otherBillPerHead = Math.round(otherBillTotal / seatCount)
-      const grandTotalPerHead = utilityPerHead + Number(state.cookBill || 0) + otherBillPerHead
+      const state = flatInputs[flat.flat_id] || buildInitialFlatRowState(flat)
+      const calc = computeFlatUtilityBreakdown({
+        totalVoucherAmount: flat.total_voucher_amount,
+        seatCount: state.seatCount,
+        cookBill: state.cookBill,
+        otherBill: state.otherBill,
+        gasOpening: state.gasOpening,
+        gasClosing: state.gasClosing,
+        elecOpening: state.elecOpening,
+        elecClosing: state.elecClosing,
+      })
 
       return {
         flat_id: flat.flat_id,
-        total_seats: seatCount,
-        total_voucher_amount: flat.total_voucher_amount,
-        utility_per_head: utilityPerHead,
-        cook_bill: Number(state.cookBill || 0),
-        other_bill: otherBillTotal,
-        other_bill_per_head: otherBillPerHead,
-        grand_total_per_head: grandTotalPerHead,
+        total_seats: calc.seatCount,
+        total_voucher_amount: calc.vouchersTotal,
+        utility_per_head: calc.utilityPerHead,
+        cook_bill: calc.cookBill,
+        other_bill: calc.otherBillTotal,
+        other_bill_per_head: calc.otherBillPerHead,
+        grand_total_per_head: calc.grandTotalPerHead,
+        gas_opening: calc.gasOpening,
+        gas_closing: calc.gasClosing,
+        elec_opening: calc.elecOpening,
+        elec_closing: calc.elecClosing,
+        net_utility_amount: calc.netUtilityTotal,
       }
     })
 
@@ -324,7 +317,9 @@ export const MonthlyBillGenerationPage: React.FC = () => {
       })
       setUtilityStatus({
         type: 'success',
-        message: `সফলভাবে সম্পন্ন! মোট ${result.totalChargesCreated} টি বিল সফলভাবে বর্ডারদের লেজারে যুক্ত হয়েছে।`,
+        message:
+          result?.message ||
+          `সফলভাবে সম্পন্ন! সকল ফ্ল্যাটের বর্ডারদের জন্য বিবিধ বিল লেজারে যুক্ত হয়েছে।`,
       })
       refetchFlats()
     } catch (err: unknown) {
@@ -1144,17 +1139,24 @@ export const MonthlyBillGenerationPage: React.FC = () => {
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {flatsData.map((flat) => {
-                    const row = flatInputs[flat.flat_id] || {
-                      seatCount: flat.total_seats > 0 ? flat.total_seats : flat.active_boarders_count || 1,
-                      cookBill: 600,
-                      otherBill: 0,
-                    }
-                    const seatCount = row.seatCount > 0 ? row.seatCount : 1
-                    const utilityPerHead = Math.round(flat.total_voucher_amount / seatCount)
-                    const otherBillTotal = Number(row.otherBill || 0)
-                    const otherBillPerHead = Math.round(otherBillTotal / seatCount)
-                    const grandTotalPerHead =
-                      utilityPerHead + Number(row.cookBill || 0) + otherBillPerHead
+                    const row = flatInputs[flat.flat_id] || buildInitialFlatRowState(flat)
+                    const calc = computeFlatUtilityBreakdown({
+                      totalVoucherAmount: flat.total_voucher_amount,
+                      seatCount: row.seatCount,
+                      cookBill: row.cookBill,
+                      otherBill: row.otherBill,
+                      gasOpening: row.gasOpening,
+                      gasClosing: row.gasClosing,
+                      elecOpening: row.elecOpening,
+                      elecClosing: row.elecClosing,
+                    })
+                    const utilityPerHead = calc.utilityPerHead
+                    const otherBillTotal = calc.otherBillTotal
+                    const otherBillPerHead = calc.otherBillPerHead
+                    const grandTotalPerHead = calc.grandTotalPerHead
+                    const hasPrevCarryover =
+                      (flat.prev_prepaid_closing?.gas_closing || 0) > 0 ||
+                      (flat.prev_prepaid_closing?.elec_closing || 0) > 0
 
                     return (
                       <div
@@ -1218,6 +1220,109 @@ export const MonthlyBillGenerationPage: React.FC = () => {
                               ))
                             )}
                           </div>
+                        </div>
+
+                        {/* Prepaid Gas & Electricity Carry-Forward Adjustment */}
+                        <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800/90 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <Flame className="w-3.5 h-3.5 text-amber-400" />
+                              <span className="text-[11px] font-bold text-slate-200">
+                                প্রিপেইড মিটার সমন্বয় (গ্যাস ও বিদ্যুৎ)
+                              </span>
+                              {hasPrevCarryover && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                  আগের মাস থেকে অটো
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-mono font-bold text-cyan-300">
+                              নিট ইউটিলিটি: ৳{calc.netUtilityTotal.toLocaleString('en-IN')} (মাথাপিছু ৳{utilityPerHead})
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div>
+                              <label className="text-[10px] text-amber-300/90 block mb-1">
+                                গ্যাস পূর্বের জের (৳)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={row.gasOpening}
+                                onChange={(e) =>
+                                  handleFlatInputChange(flat.flat_id, 'gasOpening', Number(e.target.value))
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-amber-200 font-mono text-xs focus:outline-none focus:border-amber-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] text-emerald-300/90 block mb-1">
+                                গ্যাস মাস শেষে অবশিষ্ট
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={row.gasClosing}
+                                onChange={(e) =>
+                                  handleFlatInputChange(flat.flat_id, 'gasClosing', Number(e.target.value))
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-emerald-200 font-mono text-xs focus:outline-none focus:border-emerald-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] text-amber-300/90 block mb-1">
+                                বিদ্যুৎ পূর্বের জের (৳)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={row.elecOpening}
+                                onChange={(e) =>
+                                  handleFlatInputChange(flat.flat_id, 'elecOpening', Number(e.target.value))
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-amber-200 font-mono text-xs focus:outline-none focus:border-amber-500"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[10px] text-emerald-300/90 block mb-1">
+                                বিদ্যুৎ মাস শেষে অবশিষ্ট
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={row.elecClosing}
+                                onChange={(e) =>
+                                  handleFlatInputChange(flat.flat_id, 'elecClosing', Number(e.target.value))
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-emerald-200 font-mono text-xs focus:outline-none focus:border-emerald-500"
+                              />
+                            </div>
+                          </div>
+
+                          {calc.hasPrepaidAdjustment && (
+                            <div className="text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                              <span>
+                                হিসাব: ভাউচার ৳{calc.vouchersTotal.toLocaleString('en-IN')} + পূর্বের জের ৳
+                                {calc.totalOpening.toLocaleString('en-IN')} − অবশিষ্ট ৳
+                                {calc.totalClosing.toLocaleString('en-IN')} = ৳
+                                {calc.netUtilityTotal.toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-emerald-300/90">পরের মাসে অটো ক্যারি-ফরোয়ার্ড হবে</span>
+                            </div>
+                          )}
+
+                          {calc.hasPrepaidOverflow && (
+                            <div className="text-[10px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2 py-1 flex items-center gap-1.5">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                              <span>
+                                সতর্কতা: মাস শেষে অবশিষ্ট ব্যালেন্স (৳{calc.totalClosing.toLocaleString('en-IN')}) মোট খরচ ও পূর্বের জেরের চেয়ে বেশি হওয়ায় নিট বিল ৳0 ধরা হয়েছে।
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         {/* Interactive Charge Inputs */}

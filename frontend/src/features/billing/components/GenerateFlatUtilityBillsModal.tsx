@@ -19,17 +19,18 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { formatCurrencyBn } from '@/utils/date'
+import {
+  buildInitialFlatRowState,
+  computeFlatUtilityBreakdown,
+  type FlatRowPrepaidInputState,
+} from '../utils/flatUtilityCalculation'
 
 interface GenerateFlatUtilityBillsModalProps {
   isOpen: boolean
   onClose: () => void
 }
 
-interface FlatRowState {
-  seatCount: number
-  cookBill: number
-  otherBill: number
-}
+type FlatRowState = FlatRowPrepaidInputState
 
 export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsModalProps> = ({
   isOpen,
@@ -59,31 +60,12 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
 
       const nextState: Record<string, FlatRowState> = {}
       flatsData.forEach((flat) => {
-        const savedInput = storedInputs?.[flat.flat_id]
-        const savedDist = storedDist?.[flat.flat_id]
-
-        const existingCook =
-          savedInput?.cookBill ??
-          savedDist?.cook_bill ??
-          flat.existing_distribution?.cook_bill ??
+        nextState[flat.flat_id] = buildInitialFlatRowState(
+          flat,
+          storedInputs?.[flat.flat_id],
+          storedDist?.[flat.flat_id],
           600
-
-        const existingOther =
-          savedInput?.otherBill ??
-          savedDist?.other_bill ??
-          flat.existing_distribution?.other_bill ??
-          0
-
-        const effectiveSeats =
-          savedInput?.seatCount ??
-          savedDist?.total_seats ??
-          (flat.total_seats > 0 ? flat.total_seats : (flat.active_boarders_count || 1))
-
-        nextState[flat.flat_id] = {
-          seatCount: effectiveSeats,
-          cookBill: existingCook,
-          otherBill: existingOther,
-        }
+        )
       })
       setFlatInputs(nextState)
     }
@@ -99,10 +81,19 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
     value: number
   ) => {
     setFlatInputs((prev) => {
+      const current = prev[flatId] || {
+        seatCount: 1,
+        cookBill: 0,
+        otherBill: 0,
+        gasOpening: 0,
+        gasClosing: 0,
+        elecOpening: 0,
+        elecClosing: 0,
+      }
       const updated = {
         ...prev,
         [flatId]: {
-          ...(prev[flatId] || { seatCount: 1, cookBill: 0, otherBill: 0 }),
+          ...current,
           [field]: isNaN(value) ? 0 : Math.max(0, value),
         },
       }
@@ -118,10 +109,10 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
     setFlatInputs((prev) => {
       const next: Record<string, FlatRowState> = {}
       flatsData.forEach((f) => {
+        const current = prev[f.flat_id] || buildInitialFlatRowState(f, undefined, undefined, val)
         next[f.flat_id] = {
-          seatCount: prev[f.flat_id]?.seatCount ?? (f.total_seats || 1),
+          ...current,
           cookBill: val,
-          otherBill: prev[f.flat_id]?.otherBill ?? 0,
         }
       })
       saveFlatUtilityInputsToStorage(billingMonth, next)
@@ -132,31 +123,34 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
   // Live computations for each flat
   const calculatedRows = useMemo(() => {
     return flatsData.map((flat) => {
-      const state = flatInputs[flat.flat_id] || {
-        seatCount: flat.total_seats || 1,
-        cookBill: 600,
-        otherBill: 0,
-      }
-
-      const voucherTotal = flat.total_voucher_amount || 0
-      const seatCount = state.seatCount > 0 ? state.seatCount : 1
-      // ভগ্নাংশ আসলে পরবর্তী টাকায় কনভার্ট (Ceil to next whole Taka if fraction exists)
-      const rawUtility = voucherTotal / seatCount
-      const utilityPerHead = Math.ceil(rawUtility)
-      const cookBill = Number(state.cookBill) || 0
-      const otherBillTotal = Number(state.otherBill) || 0
-      const otherBillPerHead = Math.round(otherBillTotal / seatCount)
-      const grandTotalPerHead = utilityPerHead + cookBill + otherBillPerHead
+      const state = flatInputs[flat.flat_id] || buildInitialFlatRowState(flat)
+      const calc = computeFlatUtilityBreakdown({
+        totalVoucherAmount: flat.total_voucher_amount || 0,
+        seatCount: state.seatCount,
+        cookBill: state.cookBill,
+        otherBill: state.otherBill,
+        gasOpening: state.gasOpening,
+        gasClosing: state.gasClosing,
+        elecOpening: state.elecOpening,
+        elecClosing: state.elecClosing,
+        roundingMode: 'ceil',
+      })
 
       return {
         flat,
-        voucherTotal,
-        seatCount,
-        utilityPerHead,
-        cookBill,
-        otherBill: otherBillTotal,
-        otherBillPerHead,
-        grandTotalPerHead,
+        voucherTotal: calc.vouchersTotal,
+        seatCount: calc.seatCount,
+        utilityPerHead: calc.utilityPerHead,
+        cookBill: calc.cookBill,
+        otherBill: calc.otherBillTotal,
+        otherBillPerHead: calc.otherBillPerHead,
+        grandTotalPerHead: calc.grandTotalPerHead,
+        gasOpening: calc.gasOpening,
+        gasClosing: calc.gasClosing,
+        elecOpening: calc.elecOpening,
+        elecClosing: calc.elecClosing,
+        netUtilityTotal: calc.netUtilityTotal,
+        hasPrepaidAdjustment: calc.hasPrepaidAdjustment,
       }
     })
   }, [flatsData, flatInputs])
@@ -195,6 +189,11 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
       other_bill: row.otherBill,
       other_bill_per_head: row.otherBillPerHead,
       grand_total_per_head: row.grandTotalPerHead,
+      gas_opening: row.gasOpening,
+      gas_closing: row.gasClosing,
+      elec_opening: row.elecOpening,
+      elec_closing: row.elecClosing,
+      net_utility_amount: row.netUtilityTotal,
     }))
 
     try {
@@ -451,12 +450,17 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
                             </>
                           )}
 
-                          {/* Col 5: Total Vouchers Sum */}
+                          {/* Col 5: Total Vouchers Sum & Prepaid Net */}
                           <td
                             rowSpan={rowSpan}
                             className="p-3 align-middle font-mono font-extrabold text-right border-r border-slate-800 bg-slate-900/40 text-amber-300 text-sm"
                           >
-                            {formatCurrencyBn(row.voucherTotal)}
+                            <div>{formatCurrencyBn(row.voucherTotal)}</div>
+                            {row.hasPrepaidAdjustment && (
+                              <div className="text-[10px] font-semibold text-cyan-300 mt-0.5">
+                                নিট: {formatCurrencyBn(row.netUtilityTotal)}
+                              </div>
+                            )}
                           </td>
 
                           {/* Col 6: Seat Count Input */}

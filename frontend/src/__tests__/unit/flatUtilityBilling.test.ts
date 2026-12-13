@@ -5,6 +5,11 @@ import {
   saveFlatUtilityDistributionToStorage,
   loadFlatUtilityDistributionFromStorage,
 } from '@/features/billing/api/useFlatUtilityBilling'
+import {
+  computeFlatUtilityBreakdown,
+  buildInitialFlatRowState,
+  getPreviousYearMonth,
+} from '@/features/billing/utils/flatUtilityCalculation'
 
 describe('Flat Utility & Miscellaneous Billing Calculation', () => {
   // Pure calculation logic mirroring MonthlyBillGenerationPage and GenerateFlatUtilityBillsModal
@@ -211,6 +216,117 @@ describe('Flat Utility & Miscellaneous Billing Calculation', () => {
 
       expect(novLoaded?.['flat-206']?.other_bill).toBe(0)
       expect(novLoaded?.['flat-206']?.grand_total_per_head).toBe(1044)
+    })
+  })
+
+  describe('Prepaid Gas & Electricity Meter Carryover Adjustment', () => {
+    it('computes net utility as vouchers + opening - closing and divides per seat', () => {
+      // Opening: Gas 200 + Elec 300 = 500; Vouchers: 2000; Closing: Gas 300 + Elec 400 = 700
+      // Net Utility = 2000 + 500 - 700 = 1800; 6 seats => 300 Tk/seat; + 600 cook + 50 other = 950
+      const res = computeFlatUtilityBreakdown({
+        totalVoucherAmount: 2000,
+        seatCount: 6,
+        cookBill: 600,
+        otherBill: 300,
+        gasOpening: 200,
+        gasClosing: 300,
+        elecOpening: 300,
+        elecClosing: 400,
+      })
+
+      expect(res.totalOpening).toBe(500)
+      expect(res.totalClosing).toBe(700)
+      expect(res.netUtilityTotal).toBe(1800)
+      expect(res.utilityPerHead).toBe(300)
+      expect(res.otherBillPerHead).toBe(50)
+      expect(res.grandTotalPerHead).toBe(950)
+      expect(res.hasPrepaidAdjustment).toBe(true)
+      expect(res.hasPrepaidOverflow).toBe(false)
+    })
+
+    it('preserves 100% backward compatibility when opening and closing balances are zero', () => {
+      const res = computeFlatUtilityBreakdown({
+        totalVoucherAmount: 3500,
+        seatCount: 9,
+        cookBill: 600,
+        otherBill: 0,
+      })
+
+      expect(res.netUtilityTotal).toBe(3500)
+      expect(res.utilityPerHead).toBe(389)
+      expect(res.grandTotalPerHead).toBe(989)
+      expect(res.hasPrepaidAdjustment).toBe(false)
+      expect(res.hasPrepaidOverflow).toBe(false)
+    })
+
+    it('guards against negative net utility when closing balance exceeds vouchers plus opening', () => {
+      const res = computeFlatUtilityBreakdown({
+        totalVoucherAmount: 1000,
+        seatCount: 5,
+        cookBill: 600,
+        otherBill: 0,
+        gasOpening: 100,
+        gasClosing: 800,
+        elecOpening: 100,
+        elecClosing: 600,
+      })
+
+      expect(res.rawNetUtilityTotal).toBe(-200)
+      expect(res.netUtilityTotal).toBe(0)
+      expect(res.utilityPerHead).toBe(0)
+      expect(res.grandTotalPerHead).toBe(600)
+      expect(res.hasPrepaidOverflow).toBe(true)
+    })
+
+    it('auto-carries previous month closing balances into current month opening when unbilled', () => {
+      const state = buildInitialFlatRowState({
+        total_seats: 6,
+        active_boarders_count: 6,
+        prev_prepaid_closing: {
+          gas_closing: 350,
+          elec_closing: 450,
+        },
+        existing_distribution: null,
+      })
+
+      expect(state.gasOpening).toBe(350)
+      expect(state.elecOpening).toBe(450)
+      expect(state.gasClosing).toBe(0)
+      expect(state.elecClosing).toBe(0)
+    })
+
+    it('preserves explicit zero opening override when current month prepaid data is already saved', () => {
+      const state = buildInitialFlatRowState(
+        {
+          total_seats: 6,
+          active_boarders_count: 6,
+          prev_prepaid_closing: {
+            gas_closing: 350,
+            elec_closing: 450,
+          },
+          existing_distribution: {
+            cook_bill: 600,
+            other_bill: 0,
+            gas_opening: 0,
+            gas_closing: 100,
+            elec_opening: 450,
+            elec_closing: 200,
+            net_utility_amount: 1800,
+          },
+        },
+        undefined,
+        undefined
+      )
+
+      expect(state.gasOpening).toBe(0)
+      expect(state.gasClosing).toBe(100)
+      expect(state.elecOpening).toBe(450)
+      expect(state.elecClosing).toBe(200)
+    })
+
+    it('computes previous YYYY-MM accurately across year boundaries', () => {
+      expect(getPreviousYearMonth('2027-01')).toBe('2026-12')
+      expect(getPreviousYearMonth('2026-11')).toBe('2026-10')
     })
   })
 })
