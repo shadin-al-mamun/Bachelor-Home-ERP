@@ -19,6 +19,8 @@ import {
   Sparkles,
   ExternalLink,
   Info,
+  Trash2,
+  Plus,
 } from 'lucide-react'
 import { formatCurrencyBn } from '@/utils/date'
 import type { ChargeType } from '@/types/database'
@@ -49,6 +51,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import {
   buildInitialFlatRowState,
   computeFlatUtilityBreakdown,
+  createEmptyManualVoucherItem,
   type FlatRowPrepaidInputState,
 } from './utils/flatUtilityCalculation'
 
@@ -239,7 +242,7 @@ export const MonthlyBillGenerationPage: React.FC = () => {
 
   const handleFlatInputChange = (
     flatId: string,
-    field: keyof FlatRowState,
+    field: Exclude<keyof FlatRowState, 'manualItems'>,
     value: number
   ) => {
     setFlatInputs((prev) => {
@@ -251,12 +254,98 @@ export const MonthlyBillGenerationPage: React.FC = () => {
         gasClosing: 0,
         elecOpening: 0,
         elecClosing: 0,
+        manualItems: [createEmptyManualVoucherItem(1)],
       }
       const updated = {
         ...prev,
         [flatId]: {
           ...current,
           [field]: isNaN(value) ? 0 : Math.max(0, value),
+        },
+      }
+      saveFlatUtilityInputsToStorage(utilityBillingMonth, updated)
+      return updated
+    })
+  }
+
+  const handleManualItemChange = (
+    flatId: string,
+    itemId: string,
+    field: 'description' | 'amount',
+    value: string | number
+  ) => {
+    setFlatInputs((prev) => {
+      const current = prev[flatId] || {
+        seatCount: 1,
+        cookBill: 600,
+        otherBill: 0,
+        gasOpening: 0,
+        gasClosing: 0,
+        elecOpening: 0,
+        elecClosing: 0,
+        manualItems: [],
+      }
+      const nextItems = (current.manualItems || []).map((item) => {
+        if (item.id !== itemId) return item
+        if (field === 'amount') {
+          const num = Number(value)
+          return { ...item, amount: isNaN(num) ? 0 : Math.max(0, num) }
+        }
+        return { ...item, description: String(value) }
+      })
+      const updated = {
+        ...prev,
+        [flatId]: {
+          ...current,
+          manualItems: nextItems,
+        },
+      }
+      saveFlatUtilityInputsToStorage(utilityBillingMonth, updated)
+      return updated
+    })
+  }
+
+  const handleAddManualItem = (flatId: string) => {
+    setFlatInputs((prev) => {
+      const current = prev[flatId] || {
+        seatCount: 1,
+        cookBill: 600,
+        otherBill: 0,
+        gasOpening: 0,
+        gasClosing: 0,
+        elecOpening: 0,
+        elecClosing: 0,
+        manualItems: [],
+      }
+      const updated = {
+        ...prev,
+        [flatId]: {
+          ...current,
+          manualItems: [...(current.manualItems || []), createEmptyManualVoucherItem()],
+        },
+      }
+      saveFlatUtilityInputsToStorage(utilityBillingMonth, updated)
+      return updated
+    })
+  }
+
+  const handleRemoveManualItem = (flatId: string, itemId: string) => {
+    setFlatInputs((prev) => {
+      const current = prev[flatId] || {
+        seatCount: 1,
+        cookBill: 600,
+        otherBill: 0,
+        gasOpening: 0,
+        gasClosing: 0,
+        elecOpening: 0,
+        elecClosing: 0,
+        manualItems: [],
+      }
+      const updated = {
+        ...prev,
+        [flatId]: {
+          ...current,
+          manualItems: (current.manualItems || []).filter((item) => item.id !== itemId),
         },
       }
       saveFlatUtilityInputsToStorage(utilityBillingMonth, updated)
@@ -281,8 +370,12 @@ export const MonthlyBillGenerationPage: React.FC = () => {
     setUtilityStatus(null)
     const flatConfigs: FlatConfigPayload[] = flatsData.map((flat) => {
       const state = flatInputs[flat.flat_id] || buildInitialFlatRowState(flat)
+      const persistedManualItems = (state.manualItems || []).filter(
+        (item) => item.description.trim() !== '' || Number(item.amount) > 0
+      )
       const calc = computeFlatUtilityBreakdown({
         totalVoucherAmount: flat.total_voucher_amount,
+        manualItems: persistedManualItems,
         seatCount: state.seatCount,
         cookBill: state.cookBill,
         otherBill: state.otherBill,
@@ -296,6 +389,8 @@ export const MonthlyBillGenerationPage: React.FC = () => {
         flat_id: flat.flat_id,
         total_seats: calc.seatCount,
         total_voucher_amount: calc.vouchersTotal,
+        manual_vouchers_total: calc.manualVouchersTotal,
+        manual_items: persistedManualItems,
         utility_per_head: calc.utilityPerHead,
         cook_bill: calc.cookBill,
         other_bill: calc.otherBillTotal,
@@ -1142,6 +1237,7 @@ export const MonthlyBillGenerationPage: React.FC = () => {
                     const row = flatInputs[flat.flat_id] || buildInitialFlatRowState(flat)
                     const calc = computeFlatUtilityBreakdown({
                       totalVoucherAmount: flat.total_voucher_amount,
+                      manualItems: row.manualItems,
                       seatCount: row.seatCount,
                       cookBill: row.cookBill,
                       otherBill: row.otherBill,
@@ -1191,18 +1287,26 @@ export const MonthlyBillGenerationPage: React.FC = () => {
                         </div>
 
                         {/* Flat Expense Vouchers Breakdown */}
-                        <div className="space-y-1.5">
-                          <span className="text-[11px] font-semibold text-slate-400 flex items-center justify-between">
+                        <div className="space-y-2">
+                          <span className="text-[11px] font-semibold text-slate-400 flex flex-wrap items-center justify-between gap-2">
                             <span>খরচের ভাউচার ({flat.vouchers.length}টি)</span>
                             <span className="font-mono text-indigo-300">
-                              মোট: ৳{flat.total_voucher_amount.toLocaleString('en-IN')}
+                              {calc.manualVouchersTotal > 0 ? (
+                                <>
+                                  সিস্টেম: ৳{calc.systemVouchersTotal.toLocaleString('en-IN')} + ম্যানুয়াল: ৳
+                                  {calc.manualVouchersTotal.toLocaleString('en-IN')} = মোট: ৳
+                                  {calc.vouchersTotal.toLocaleString('en-IN')}
+                                </>
+                              ) : (
+                                <>মোট: ৳{calc.vouchersTotal.toLocaleString('en-IN')}</>
+                              )}
                             </span>
                           </span>
 
                           <div className="max-h-24 overflow-y-auto space-y-1 pr-1">
                             {flat.vouchers.length === 0 ? (
                               <div className="text-[11px] text-slate-500 italic py-1">
-                                এই মাসে কোনো খরচ ভাউচার যুক্ত করা হয়নি
+                                এই মাসে কোনো সিস্টেম খরচ ভাউচার যুক্ত করা হয়নি
                               </div>
                             ) : (
                               flat.vouchers.map((v) => (
@@ -1218,6 +1322,79 @@ export const MonthlyBillGenerationPage: React.FC = () => {
                                   </span>
                                 </div>
                               ))
+                            )}
+                          </div>
+
+                          {/* Manual Flat Expense Items (Editable Rows Below System Vouchers) */}
+                          <div className="pt-2 border-t border-slate-800/70 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-slate-300">
+                                ম্যানুয়াল খরচ যোগ (ঐচ্ছিক)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleAddManualItem(flat.flat_id)}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                                সারি যোগ করুন
+                              </button>
+                            </div>
+
+                            {row.manualItems.length === 0 ? (
+                              <div className="text-[10px] text-slate-500 italic py-0.5">
+                                কোনো ম্যানুয়াল খরচ নেই (প্রয়োজনে &quot;+ সারি যোগ করুন&quot; চাপুন)
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {row.manualItems.map((item, idx) => (
+                                  <div
+                                    key={item.id}
+                                    className="flex items-center gap-1.5"
+                                  >
+                                    <input
+                                      type="text"
+                                      value={item.description}
+                                      placeholder={`বিবরণ লিখুন (যেমন: ময়লা / ফিল্টার #${idx + 1})`}
+                                      aria-label="ম্যানুয়াল খরচের বিবরণ"
+                                      onChange={(e) =>
+                                        handleManualItemChange(
+                                          flat.flat_id,
+                                          item.id,
+                                          'description',
+                                          e.target.value
+                                        )
+                                      }
+                                      className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 placeholder:text-slate-600 text-[11px] focus:outline-none focus:border-indigo-500"
+                                    />
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={item.amount === 0 ? '' : item.amount}
+                                      placeholder="৳ ০"
+                                      aria-label="ম্যানুয়াল খরচের টাকার পরিমাণ"
+                                      onChange={(e) =>
+                                        handleManualItemChange(
+                                          flat.flat_id,
+                                          item.id,
+                                          'amount',
+                                          Number(e.target.value)
+                                        )
+                                      }
+                                      className="w-24 px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs text-right focus:outline-none focus:border-indigo-500"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveManualItem(flat.flat_id, item.id)}
+                                      title="সারি বাদ দিন"
+                                      aria-label="সারি বাদ দিন"
+                                      className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition-colors cursor-pointer shrink-0"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
                             )}
                           </div>
                         </div>

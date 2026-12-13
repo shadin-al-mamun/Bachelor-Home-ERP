@@ -329,4 +329,85 @@ describe('Flat Utility & Miscellaneous Billing Calculation', () => {
       expect(getPreviousYearMonth('2026-11')).toBe('2026-10')
     })
   })
+
+  describe('Manual Flat Voucher Items Addition & Removal', () => {
+    it('adds manual item amounts to system vouchers and divides across seats', () => {
+      // System vouchers: 1200, Manual: Filter 400 + Maintenance 200 = 600 => Combined 1800
+      // Seats: 6 => 1800 / 6 = 300 utilityPerHead + 600 cookBill = 900 grandTotalPerHead
+      const res = computeFlatUtilityBreakdown({
+        totalVoucherAmount: 1200,
+        manualItems: [
+          { id: 'm1', description: 'পানির ফিল্টার', amount: 400 },
+          { id: 'm2', description: 'লাইট পরিবর্তন', amount: 200 },
+        ],
+        seatCount: 6,
+        cookBill: 600,
+        otherBill: 0,
+      })
+
+      expect(res.systemVouchersTotal).toBe(1200)
+      expect(res.manualVouchersTotal).toBe(600)
+      expect(res.vouchersTotal).toBe(1800)
+      expect(res.netUtilityTotal).toBe(1800)
+      expect(res.utilityPerHead).toBe(300)
+      expect(res.grandTotalPerHead).toBe(900)
+    })
+
+    it('combines manual voucher items accurately with prepaid opening/closing adjustments', () => {
+      // System 1500 + Manual 500 = 2000; Opening 300 - Closing 500 => Net 1800 / 6 seats = 300
+      const res = computeFlatUtilityBreakdown({
+        totalVoucherAmount: 1500,
+        manualItems: [{ id: 'm1', description: 'সিলিন্ডার', amount: 500 }],
+        seatCount: 6,
+        cookBill: 600,
+        otherBill: 0,
+        gasOpening: 300,
+        gasClosing: 500,
+      })
+
+      expect(res.vouchersTotal).toBe(2000)
+      expect(res.netUtilityTotal).toBe(1800)
+      expect(res.utilityPerHead).toBe(300)
+      expect(res.grandTotalPerHead).toBe(900)
+    })
+
+    it('defaults to 1 empty manual row on fresh flat and preserves empty array if deleted/saved', () => {
+      const freshState = buildInitialFlatRowState({
+        total_seats: 6,
+        active_boarders_count: 6,
+        existing_distribution: null,
+      })
+      expect(freshState.manualItems).toHaveLength(1)
+      expect(freshState.manualItems[0].description).toBe('')
+      expect(freshState.manualItems[0].amount).toBe(0)
+
+      const deletedSavedState = buildInitialFlatRowState(
+        {
+          total_seats: 6,
+          active_boarders_count: 6,
+          existing_distribution: null,
+        },
+        { manualItems: [] },
+        null
+      )
+      expect(deletedSavedState.manualItems).toHaveLength(0)
+
+      const dbRestoredState = buildInitialFlatRowState(
+        {
+          total_seats: 6,
+          active_boarders_count: 6,
+          existing_distribution: {
+            cook_bill: 600,
+            other_bill: 0,
+            manual_items: [{ id: 'db-1', description: 'পানির বিল', amount: 450 }],
+          },
+        },
+        null,
+        null
+      )
+      expect(dbRestoredState.manualItems).toEqual([
+        { id: 'db-1', description: 'পানির বিল', amount: 450 },
+      ])
+    })
+  })
 })

@@ -1,7 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
-import { getPreviousYearMonth } from '../utils/flatUtilityCalculation'
+import {
+  getPreviousYearMonth,
+  sumManualVoucherItems,
+  type FlatManualVoucherItem,
+} from '../utils/flatUtilityCalculation'
 
 export interface FlatVoucherItem {
   id: string
@@ -47,6 +51,8 @@ export interface FlatUtilityPreviewItem {
     gas_closing?: number
     elec_opening?: number
     elec_closing?: number
+    manual_vouchers_total?: number
+    manual_items?: FlatManualVoucherItem[] | null
     net_utility_amount?: number | null
   } | null
 }
@@ -55,6 +61,8 @@ export interface FlatConfigPayload {
   flat_id: string
   total_seats: number
   total_voucher_amount: number
+  manual_vouchers_total?: number
+  manual_items?: FlatManualVoucherItem[]
   utility_per_head: number
   cook_bill: number
   other_bill: number
@@ -81,6 +89,7 @@ export interface FlatRowInputState {
   gasClosing?: number
   elecOpening?: number
   elecClosing?: number
+  manualItems?: FlatManualVoucherItem[]
 }
 
 export function getFlatUtilityStorageKey(prefix: 'distribution' | 'inputs', billingMonth: string): string {
@@ -245,6 +254,11 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
             const gasClosing = savedInput?.gasClosing ?? savedDist?.gas_closing ?? mockItem.existing_distribution?.gas_closing ?? 0
             const elecOpening = savedInput?.elecOpening ?? savedDist?.elec_opening ?? mockItem.existing_distribution?.elec_opening ?? 0
             const elecClosing = savedInput?.elecClosing ?? savedDist?.elec_closing ?? mockItem.existing_distribution?.elec_closing ?? 0
+            const manualItems = Array.isArray(savedInput?.manualItems)
+              ? savedInput.manualItems
+              : Array.isArray(savedDist?.manual_items)
+                ? savedDist.manual_items
+                : (mockItem.existing_distribution?.manual_items ?? null)
             return {
               ...mockItem,
               total_seats: seats,
@@ -260,6 +274,8 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
                 gas_closing: gasClosing,
                 elec_opening: elecOpening,
                 elec_closing: elecClosing,
+                manual_vouchers_total: sumManualVoucherItems(manualItems),
+                manual_items: manualItems,
                 net_utility_amount: savedDist?.net_utility_amount ?? mockItem.existing_distribution?.net_utility_amount ?? null,
               },
             }
@@ -294,6 +310,11 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
               const gasClosing = savedInput?.gasClosing ?? savedDist?.gas_closing ?? item.existing_distribution?.gas_closing ?? 0
               const elecOpening = savedInput?.elecOpening ?? savedDist?.elec_opening ?? item.existing_distribution?.elec_opening ?? 0
               const elecClosing = savedInput?.elecClosing ?? savedDist?.elec_closing ?? item.existing_distribution?.elec_closing ?? 0
+              const manualItems = Array.isArray(savedInput?.manualItems)
+                ? savedInput.manualItems
+                : Array.isArray(savedDist?.manual_items)
+                  ? savedDist.manual_items
+                  : (item.existing_distribution?.manual_items ?? null)
               return {
                 ...item,
                 prev_prepaid_closing: prevPrepaid,
@@ -306,6 +327,8 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
                   gas_closing: gasClosing,
                   elec_opening: elecOpening,
                   elec_closing: elecClosing,
+                  manual_vouchers_total: sumManualVoucherItems(manualItems),
+                  manual_items: manualItems,
                   net_utility_amount: savedDist?.net_utility_amount ?? item.existing_distribution?.net_utility_amount ?? null,
                 },
               }
@@ -447,6 +470,8 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
           gas_closing: Number(d.breakdown?.gas_closing) || 0,
           elec_opening: Number(d.breakdown?.elec_opening) || 0,
           elec_closing: Number(d.breakdown?.elec_closing) || 0,
+          manual_vouchers_total: Number(d.breakdown?.manual_vouchers_total) || 0,
+          manual_items: Array.isArray(d.breakdown?.manual_items) ? d.breakdown.manual_items : null,
           net_utility_amount:
             d.breakdown?.net_utility_amount !== undefined ? Number(d.breakdown.net_utility_amount) : null,
         })
@@ -468,6 +493,8 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
               gas_closing: Number(item.gas_closing) || 0,
               elec_opening: Number(item.elec_opening) || 0,
               elec_closing: Number(item.elec_closing) || 0,
+              manual_vouchers_total: Number(item.manual_vouchers_total) || 0,
+              manual_items: Array.isArray(item.manual_items) ? item.manual_items : null,
               net_utility_amount:
                 item.net_utility_amount !== undefined ? Number(item.net_utility_amount) : null,
             })
@@ -531,6 +558,11 @@ export function useGenerateBatchFlatUtilityBills() {
         const gasClosing = Number(c.gas_closing || 0)
         const elecOpening = Number(c.elec_opening || 0)
         const elecClosing = Number(c.elec_closing || 0)
+        const manualItems = Array.isArray(c.manual_items) ? c.manual_items : []
+        const manualVouchersTotal =
+          c.manual_vouchers_total !== undefined
+            ? Number(c.manual_vouchers_total)
+            : sumManualVoucherItems(manualItems)
         const netUtility =
           c.net_utility_amount !== undefined
             ? Number(c.net_utility_amount)
@@ -540,6 +572,8 @@ export function useGenerateBatchFlatUtilityBills() {
           flat_id: c.flat_id,
           total_seats: seatCount,
           total_voucher_amount: c.total_voucher_amount,
+          manual_vouchers_total: manualVouchersTotal,
+          manual_items: manualItems,
           gas_opening: gasOpening,
           gas_closing: gasClosing,
           elec_opening: elecOpening,
@@ -561,6 +595,7 @@ export function useGenerateBatchFlatUtilityBills() {
           gasClosing,
           elecOpening,
           elecClosing,
+          manualItems,
         }
       })
       saveFlatUtilityDistributionToStorage(monthPrefix, distMapToSave)
@@ -594,6 +629,11 @@ export function useGenerateBatchFlatUtilityBills() {
           const gasClosing = Number(config.gas_closing || 0)
           const elecOpening = Number(config.elec_opening || 0)
           const elecClosing = Number(config.elec_closing || 0)
+          const manualItems = Array.isArray(config.manual_items) ? config.manual_items : []
+          const manualVouchersTotal =
+            config.manual_vouchers_total !== undefined
+              ? Number(config.manual_vouchers_total)
+              : sumManualVoucherItems(manualItems)
           const netUtility =
             config.net_utility_amount !== undefined
               ? Number(config.net_utility_amount)
@@ -609,6 +649,8 @@ export function useGenerateBatchFlatUtilityBills() {
             billed_at: new Date().toISOString(),
             breakdown: {
               vouchers_total: config.total_voucher_amount,
+              manual_vouchers_total: manualVouchersTotal,
+              manual_items: manualItems,
               gas_opening: gasOpening,
               gas_closing: gasClosing,
               elec_opening: elecOpening,

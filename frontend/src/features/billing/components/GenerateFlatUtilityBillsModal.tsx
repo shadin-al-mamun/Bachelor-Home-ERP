@@ -77,7 +77,7 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
   // Handle single flat input change with automatic persistence
   const handleInputChange = (
     flatId: string,
-    field: keyof FlatRowState,
+    field: Exclude<keyof FlatRowState, 'manualItems'>,
     value: number
   ) => {
     setFlatInputs((prev) => {
@@ -89,6 +89,7 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
         gasClosing: 0,
         elecOpening: 0,
         elecClosing: 0,
+        manualItems: [],
       }
       const updated = {
         ...prev,
@@ -124,8 +125,12 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
   const calculatedRows = useMemo(() => {
     return flatsData.map((flat) => {
       const state = flatInputs[flat.flat_id] || buildInitialFlatRowState(flat)
+      const persistedManualItems = (state.manualItems || []).filter(
+        (item) => item.description.trim() !== '' || Number(item.amount) > 0
+      )
       const calc = computeFlatUtilityBreakdown({
         totalVoucherAmount: flat.total_voucher_amount || 0,
+        manualItems: persistedManualItems,
         seatCount: state.seatCount,
         cookBill: state.cookBill,
         otherBill: state.otherBill,
@@ -139,6 +144,8 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
       return {
         flat,
         voucherTotal: calc.vouchersTotal,
+        manualVouchersTotal: calc.manualVouchersTotal,
+        manualItems: persistedManualItems,
         seatCount: calc.seatCount,
         utilityPerHead: calc.utilityPerHead,
         cookBill: calc.cookBill,
@@ -184,6 +191,8 @@ export const GenerateFlatUtilityBillsModal: React.FC<GenerateFlatUtilityBillsMod
       flat_id: row.flat.flat_id,
       total_seats: row.seatCount,
       total_voucher_amount: row.voucherTotal,
+      manual_vouchers_total: row.manualVouchersTotal,
+      manual_items: row.manualItems,
       utility_per_head: row.utilityPerHead,
       cook_bill: row.cookBill,
       other_bill: row.otherBill,

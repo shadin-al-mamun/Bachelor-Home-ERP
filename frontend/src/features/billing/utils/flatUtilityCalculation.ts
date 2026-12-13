@@ -1,5 +1,13 @@
+export interface FlatManualVoucherItem {
+  id: string
+  description: string
+  amount: number
+}
+
 export interface FlatUtilityCalculationInput {
   totalVoucherAmount: number
+  manualVoucherAmount?: number
+  manualItems?: FlatManualVoucherItem[]
   seatCount: number
   cookBill: number
   otherBill: number
@@ -12,6 +20,8 @@ export interface FlatUtilityCalculationInput {
 
 export interface FlatUtilityCalculationResult {
   seatCount: number
+  systemVouchersTotal: number
+  manualVouchersTotal: number
   vouchersTotal: number
   gasOpening: number
   gasClosing: number
@@ -36,16 +46,33 @@ const sanitizeNonNegative = (value: number | undefined | null): number => {
   return num
 }
 
+export function createEmptyManualVoucherItem(seed = Date.now()): FlatManualVoucherItem {
+  return {
+    id: `manual-${seed}-${Math.random().toString(36).slice(2, 7)}`,
+    description: '',
+    amount: 0,
+  }
+}
+
+export function sumManualVoucherItems(items?: FlatManualVoucherItem[] | null): number {
+  if (!Array.isArray(items) || items.length === 0) return 0
+  return items.reduce((sum, item) => sum + sanitizeNonNegative(item?.amount), 0)
+}
+
 /**
- * Computes monthly flat utility charges with optional prepaid Gas & Electricity
- * meter opening/closing carry-forward adjustments:
- * Net Utility = max(0, Monthly Flat Vouchers + Opening Balance - Closing Balance).
+ * Computes monthly flat utility charges with optional manual flat vouchers and
+ * prepaid Gas & Electricity meter opening/closing carry-forward adjustments:
+ * Net Utility = max(0, (System Vouchers + Manual Vouchers) + Opening Balance - Closing Balance).
  */
 export function computeFlatUtilityBreakdown(
   input: FlatUtilityCalculationInput
 ): FlatUtilityCalculationResult {
   const seatCount = Math.max(1, Math.floor(Number(input.seatCount) || 1))
-  const vouchersTotal = sanitizeNonNegative(input.totalVoucherAmount)
+  const systemVouchersTotal = sanitizeNonNegative(input.totalVoucherAmount)
+  const manualVouchersTotal = Array.isArray(input.manualItems)
+    ? sumManualVoucherItems(input.manualItems)
+    : sanitizeNonNegative(input.manualVoucherAmount)
+  const vouchersTotal = systemVouchersTotal + manualVouchersTotal
   const cookBill = sanitizeNonNegative(input.cookBill)
   const otherBillTotal = sanitizeNonNegative(input.otherBill)
   const gasOpening = sanitizeNonNegative(input.gasOpening)
@@ -67,6 +94,8 @@ export function computeFlatUtilityBreakdown(
 
   return {
     seatCount,
+    systemVouchersTotal,
+    manualVouchersTotal,
     vouchersTotal,
     gasOpening,
     gasClosing,
@@ -94,6 +123,7 @@ export interface FlatRowPrepaidInputState {
   gasClosing: number
   elecOpening: number
   elecClosing: number
+  manualItems: FlatManualVoucherItem[]
 }
 
 export interface FlatPreviewCarryoverSource {
@@ -111,6 +141,8 @@ export interface FlatPreviewCarryoverSource {
     elec_opening?: number
     elec_closing?: number
     net_utility_amount?: number | null
+    manual_items?: FlatManualVoucherItem[] | null
+    manual_vouchers_total?: number
   } | null
 }
 
@@ -186,6 +218,21 @@ export function buildInitialFlatRowState(
       0
   )
 
+  const normalizeManualItems = (items: FlatManualVoucherItem[]): FlatManualVoucherItem[] =>
+    items.map((item, idx) => ({
+      id: typeof item?.id === 'string' && item.id ? item.id : `manual-restored-${idx + 1}`,
+      description: typeof item?.description === 'string' ? item.description : '',
+      amount: sanitizeNonNegative(item?.amount),
+    }))
+
+  const manualItems: FlatManualVoucherItem[] = Array.isArray(savedInput?.manualItems)
+    ? normalizeManualItems(savedInput.manualItems)
+    : Array.isArray(savedDist?.manual_items)
+      ? normalizeManualItems(savedDist.manual_items)
+      : Array.isArray(flat.existing_distribution?.manual_items)
+        ? normalizeManualItems(flat.existing_distribution.manual_items)
+        : [createEmptyManualVoucherItem(1)]
+
   return {
     seatCount: Math.max(1, Number(seatCount) || 1),
     cookBill: sanitizeNonNegative(existingCook),
@@ -194,6 +241,7 @@ export function buildInitialFlatRowState(
     gasClosing,
     elecOpening,
     elecClosing,
+    manualItems,
   }
 }
 
