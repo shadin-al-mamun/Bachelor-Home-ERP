@@ -8,11 +8,14 @@ import { supabase, isSupabaseConfigured } from '../../../lib/supabaseClient'
 import { getStoredBoarders } from '../../boarders/api/useBoarders'
 import { getStoredReceipts } from '../../billing/api/useReceipts'
 import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
+import {
+  computeReportsCashAndPnL,
+  resolveApprovedReportExpenses,
+  shiftDateByDays,
+  toDhakaDateKey,
+} from '../utils/reportCalculations'
 import type {
   ReportFilterState,
-  DailyIncomeExpenseRow,
-  WeeklyIncomeExpenseRow,
-  MonthlyOperatingStatementRow,
   ReceiptCollectionRow,
   BoarderDuesAgingRow,
   AccountLedgerRow,
@@ -206,7 +209,9 @@ export function useReportsData(filters: ReportFilterState) {
         .from('profiles')
         .select('id, full_name, phone_number, role')
 
-      // 1. Receipts Query
+      // 1. Receipts Query (widen UTC bounds by ±1 day so Asia/Dhaka +06:00 boundary receipts are always captured)
+      const widenedReceiptStart = shiftDateByDays(startDate, -1)
+      const widenedReceiptEnd = shiftDateByDays(endDate, 1)
       let receiptsQuery = supabase
         .from('receipts')
         .select(`
@@ -230,8 +235,8 @@ export function useReportsData(filters: ReportFilterState) {
           void_user:profiles!receipts_void_by_fkey(id, full_name),
           receipt_items(id, head_code, head_name, amount, description)
         `)
-        .gte('receipt_date', `${startDate}T00:00:00`)
-        .lte('receipt_date', `${endDate}T23:59:59`)
+        .gte('receipt_date', `${widenedReceiptStart}T00:00:00Z`)
+        .lte('receipt_date', `${widenedReceiptEnd}T23:59:59Z`)
         .order('receipt_date', { ascending: false })
 
       if (managerId) receiptsQuery = receiptsQuery.eq('received_by', managerId)
@@ -401,6 +406,13 @@ export function useReportsData(filters: ReportFilterState) {
         .lte('created_at', `${endDate}T23:59:59`)
         .order('created_at', { ascending: false })
 
+      // 9. Staff Advances Query (for unlinked advance disbursements consistency)
+      const staffAdvancesQuery = supabase
+        .from('staff_advances')
+        .select('id, amount, disbursed_from_account_id, voucher_no, expense_id, advance_date, disbursed_by')
+        .gte('advance_date', startDate)
+        .lte('advance_date', endDate)
+
       // Execute all in parallel
       const [
         receiptsRes,
@@ -413,6 +425,7 @@ export function useReportsData(filters: ReportFilterState) {
         ownerDepositsRes,
         boardersRes,
         profilesRes,
+        staffAdvancesRes,
       ] = await Promise.all([
         receiptsQuery,
         expensesQuery,
@@ -424,6 +437,7 @@ export function useReportsData(filters: ReportFilterState) {
         ownerDepositsQuery,
         boardersQuery,
         profilesQuery,
+        staffAdvancesQuery,
       ])
 
       let rawReceipts = (receiptsRes.data ?? []) as any[]
@@ -434,6 +448,13 @@ export function useReportsData(filters: ReportFilterState) {
       let rawSessions = (sessionsRes.data ?? []) as any[]
       let rawHandovers = (handoversRes.data ?? []) as any[]
       let rawOwnerDeposits = (ownerDepositsRes.data ?? []) as any[]
+      const rawStaffAdvances = (staffAdvancesRes?.data ?? []) as any[]
+
+      // Filter receipts strictly within [startDate, endDate] in Asia/Dhaka (+06:00)
+      rawReceipts = rawReceipts.filter((r) => {
+        const dKey = toDhakaDateKey(r.receipt_date)
+        return Boolean(dKey && dKey >= startDate && dKey <= endDate)
+      })
 
       // Master boarder map for robust name resolution across all reports
       const boarderMap = new Map<string, { id: string; full_name: string; boarder_code: string; phone_number: string }>()
@@ -574,176 +595,47 @@ export function useReportsData(filters: ReportFilterState) {
         }
       })
 
-      // =========================================================================
-      // Report 1: Daily Income & Expense
-      // =========================================================================
-      const dailyMap = new Map<string, DailyIncomeExpenseRow>()
-
-      rawReceipts.forEach((r) => {
-        if (r.is_void) return
-        const d = r.receipt_date ? r.receipt_date.slice(0, 10) : startDate
-        const current = dailyMap.get(d) || {
-          date: d,
-          rentReceipts: 0,
-          otherIncomes: 0,
-          totalInflow: 0,
-          operatingExpenses: 0,
-          netBalance: 0,
-          transactionCount: 0,
-        }
-        current.rentReceipts += Number(r.amount) || 0
-        current.totalInflow += Number(r.amount) || 0
-        current.transactionCount += 1
-        dailyMap.set(d, current)
-      })
-
-      rawIncomes.forEach((inc) => {
-        const d = inc.income_date
-        const current = dailyMap.get(d) || {
-          date: d,
-          rentReceipts: 0,
-          otherIncomes: 0,
-          totalInflow: 0,
-          operatingExpenses: 0,
-          netBalance: 0,
-          transactionCount: 0,
-        }
-        current.otherIncomes += Number(inc.amount) || 0
-        current.totalInflow += Number(inc.amount) || 0
-        current.transactionCount += 1
-        dailyMap.set(d, current)
-      })
-
-      rawExpenses.forEach((exp) => {
-        if (exp.approval_status === 'REJECTED') return
-        const d = exp.expense_date
-        const current = dailyMap.get(d) || {
-          date: d,
-          rentReceipts: 0,
-          otherIncomes: 0,
-          totalInflow: 0,
-          operatingExpenses: 0,
-          netBalance: 0,
-          transactionCount: 0,
-        }
-        current.operatingExpenses += Number(exp.amount) || 0
-        current.transactionCount += 1
-        dailyMap.set(d, current)
-      })
-
-      const dailyIncomeExpense: DailyIncomeExpenseRow[] = Array.from(dailyMap.values())
-        .map((r) => ({
-          ...r,
-          netBalance: r.totalInflow - r.operatingExpenses,
-        }))
-        .sort((a, b) => b.date.localeCompare(a.date))
-
-      // =========================================================================
-      // Report 2: Weekly Income & Expense
-      // =========================================================================
-      const weeklyMap = new Map<string, WeeklyIncomeExpenseRow>()
-      dailyIncomeExpense.forEach((day) => {
-        const d = new Date(day.date)
-        const dayOfWeek = d.getDay() // 0 = Sunday
-        const mondayOffset = (dayOfWeek + 6) % 7
-        const monday = new Date(d)
-        monday.setDate(d.getDate() - mondayOffset)
-        const sunday = new Date(monday)
-        sunday.setDate(monday.getDate() + 6)
-
-        const startStr = monday.toISOString().slice(0, 10)
-        const endStr = sunday.toISOString().slice(0, 10)
-        const weekKey = `${startStr} to ${endStr}`
-
-        const current = weeklyMap.get(weekKey) || {
-          weekLabel: `Week of ${monday.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}`,
-          startDate: startStr,
-          endDate: endStr,
-          totalIncome: 0,
-          totalExpense: 0,
-          netMargin: 0,
-          receiptCount: 0,
-          expenseCount: 0,
-        }
-        current.totalIncome += day.totalInflow
-        current.totalExpense += day.operatingExpenses
-        current.netMargin += day.netBalance
-        current.receiptCount += day.rentReceipts > 0 ? 1 : 0
-        current.expenseCount += day.operatingExpenses > 0 ? 1 : 0
-        weeklyMap.set(weekKey, current)
-      })
-
-      const weeklyIncomeExpense: WeeklyIncomeExpenseRow[] = Array.from(weeklyMap.values()).sort(
-        (a, b) => b.startDate.localeCompare(a.startDate)
-      )
-
-      // =========================================================================
-      // Report 3: Monthly Operating Statement (P&L)
-      // =========================================================================
-      let totalRentRevenue = 0
-      let totalOtherIncome = 0
-      rawReceipts.forEach((r) => {
-        if (!r.is_void) totalRentRevenue += Number(r.amount) || 0
-      })
-      rawIncomes.forEach((i) => {
-        totalOtherIncome += Number(i.amount) || 0
-      })
-      const grossRevenue = totalRentRevenue + totalOtherIncome
-
-      const expenseCatMap = new Map<string, number>()
-      let totalOperatingExpense = 0
-      rawExpenses.forEach((exp) => {
-        if (exp.approval_status === 'REJECTED') return
-        const cat = extractSingle(exp.category)
-        const catName = cat?.name || 'General Operations'
-        const amt = Number(exp.amount) || 0
-        expenseCatMap.set(catName, (expenseCatMap.get(catName) || 0) + amt)
-        totalOperatingExpense += amt
-      })
-
-      const monthlyOperatingStatement: MonthlyOperatingStatementRow[] = [
-        {
-          category: 'Boarder Rent Collections (ভাড়া আদায়)',
-          type: 'INCOME',
-          amount: totalRentRevenue,
-          percentageOfRevenue: grossRevenue ? (totalRentRevenue / grossRevenue) * 100 : 0,
-        },
-        {
-          category: 'Non-Rent / Other Incomes (অন্যান্য আয়)',
-          type: 'INCOME',
-          amount: totalOtherIncome,
-          percentageOfRevenue: grossRevenue ? (totalOtherIncome / grossRevenue) * 100 : 0,
-        },
-        {
-          category: 'TOTAL OPERATING REVENUE (মোট আয়)',
-          type: 'SUMMARY',
-          amount: grossRevenue,
-          percentageOfRevenue: 100,
-        },
-      ]
-
-      expenseCatMap.forEach((amt, catName) => {
-        monthlyOperatingStatement.push({
-          category: `Expense: ${catName}`,
-          type: 'EXPENSE',
-          amount: amt,
-          percentageOfRevenue: grossRevenue ? (amt / grossRevenue) * 100 : 0,
+      // Apply buildingId / flatId filter to receipts if requested via allocations
+      let cashScopedReceipts = rawReceipts
+      if (buildingId || flatId) {
+        const locationBoarderIds = new Set<string>()
+        rawAllocations.forEach((alloc) => {
+          const seat = extractSingle(alloc.seat)
+          const room = extractSingle(seat?.room)
+          const flat = extractSingle(room?.flat)
+          const building = extractSingle(flat?.building)
+          const matchesBuilding = !buildingId || building?.id === buildingId
+          const matchesFlat = !flatId || flat?.id === flatId
+          if (matchesBuilding && matchesFlat && alloc.boarder_id) {
+            locationBoarderIds.add(alloc.boarder_id)
+          }
         })
+        cashScopedReceipts = rawReceipts.filter((r) => r.boarder_id && locationBoarderIds.has(r.boarder_id))
+      }
+
+      const approvedReportExpenses = resolveApprovedReportExpenses({
+        rawExpenses,
+        rawStaffAdvances,
+        startDate,
+        endDate,
+        managerId,
+        accountId,
+        buildingId,
+        flatId,
       })
 
-      monthlyOperatingStatement.push({
-        category: 'TOTAL OPERATING EXPENSES (মোট পরিচালন ব্যয়)',
-        type: 'SUMMARY',
-        amount: totalOperatingExpense,
-        percentageOfRevenue: grossRevenue ? (totalOperatingExpense / grossRevenue) * 100 : 0,
-      })
-
-      const netOperatingIncome = grossRevenue - totalOperatingExpense
-      monthlyOperatingStatement.push({
-        category: 'NET OPERATING PROFIT / (LOSS) (নিট পরিচালন মুনাফা)',
-        type: 'SUMMARY',
-        amount: netOperatingIncome,
-        percentageOfRevenue: grossRevenue ? (netOperatingIncome / grossRevenue) * 100 : 0,
+      // =========================================================================
+      // Reports 1, 2 & 3: Daily, Weekly, and Monthly Operating Statement (P&L)
+      // =========================================================================
+      const {
+        dailyIncomeExpense,
+        weeklyIncomeExpense,
+        monthlyOperatingStatement,
+      } = computeReportsCashAndPnL({
+        receipts: cashScopedReceipts,
+        incomes: rawIncomes,
+        approvedExpenses: approvedReportExpenses,
+        startDate,
       })
 
       // =========================================================================
@@ -759,7 +651,7 @@ export function useReportsData(filters: ReportFilterState) {
 
         return {
           receiptNumber: r.receipt_number || 'REC-TEMP',
-          date: r.receipt_date ? r.receipt_date.slice(0, 10) : startDate,
+          date: toDhakaDateKey(r.receipt_date, startDate),
           boarderName: bInfo.fullName,
           boarderCode: bInfo.code,
           flatName: loc?.flatName || 'ফ্ল্যাট ৪এ (আবাসিক)',
@@ -1029,8 +921,8 @@ export function useReportsData(filters: ReportFilterState) {
       // Report 12: Flat-wise Expense Report
       // =========================================================================
       const flatExpenseMap = new Map<string, FlatExpenseRow>()
-      rawExpenses.forEach((exp) => {
-        if (exp.approval_status === 'REJECTED') return
+      approvedReportExpenses.forEach((exp: any) => {
+        if (exp.approval_status !== 'APPROVED') return
         const flatKey = exp.flat_id || 'GENERAL_BUILDING'
         const f = extractSingle(exp.flat)
         const b = extractSingle(exp.building)
@@ -1079,8 +971,8 @@ export function useReportsData(filters: ReportFilterState) {
       >()
       let overallExpSum = 0
 
-      rawExpenses.forEach((exp) => {
-        if (exp.approval_status === 'REJECTED') return
+      approvedReportExpenses.forEach((exp: any) => {
+        if (exp.approval_status !== 'APPROVED') return
         const catObj = extractSingle(exp.category)
         const cat = catObj?.name || 'Uncategorized'
         const amt = Number(exp.amount) || 0
@@ -1188,7 +1080,7 @@ export function useReportsData(filters: ReportFilterState) {
 
           return {
             receiptNumber: r.receipt_number || 'REC-VOID',
-            receiptDate: r.receipt_date ? r.receipt_date.slice(0, 10) : startDate,
+            receiptDate: toDhakaDateKey(r.receipt_date, startDate),
             voidAt: r.void_at?.slice(0, 16) || '—',
             boarderName: bInfo.fullName,
             boarderCode: bInfo.code,

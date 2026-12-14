@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
+import { formatDate, formatNumber, type ExportColumn } from '../../../lib/exportUtils'
 
 export interface HtmlExportPdfOptions {
   orientation?: 'landscape' | 'portrait'
@@ -159,4 +160,213 @@ export async function exportHtmlToPDF(
     .replace(/\s+/g, '_')
   const fullName = safeName.endsWith('.pdf') ? safeName : `${safeName}.pdf`
   pdf.save(fullName)
+}
+
+export interface BengaliTablePdfOptions {
+  filename: string
+  titleBn: string
+  titleEn: string
+  dateRange?: string
+  filtersApplied?: string
+  columns: ExportColumn[]
+  rows: Record<string, unknown>[]
+  summaryRow?: Record<string, unknown>
+  orientation?: 'portrait' | 'landscape'
+}
+
+export function formatBengaliPdfCell(val: unknown, col: ExportColumn): string {
+  if (val === null || val === undefined || val === '') return '—'
+  if (col.isCurrency && typeof val === 'number') {
+    const absStr = formatNumber(Math.abs(val))
+    return val < 0 ? `-৳ ${absStr}` : `৳ ${absStr}`
+  }
+  if (col.isDate && typeof val === 'string') {
+    return /^\d{4}-\d{2}-\d{2}/.test(val) ? formatDate(val) : val
+  }
+  if (typeof val === 'number') {
+    return formatNumber(val)
+  }
+  if (typeof val === 'boolean') {
+    return val ? 'হ্যাঁ' : 'না'
+  }
+  return String(val)
+}
+
+/**
+ * Builds an off-screen white-paper report DOM container with full native Bengali text
+ * (using DOM nodes + textContent only) for high-fidelity HTML-to-PDF rendering.
+ */
+export function buildBengaliReportPdfElement(
+  options: Omit<BengaliTablePdfOptions, 'filename'>
+): HTMLDivElement {
+  const {
+    titleBn,
+    titleEn,
+    dateRange,
+    filtersApplied,
+    columns,
+    rows,
+    summaryRow,
+    orientation,
+  } = options
+
+  const resolvedOrientation = orientation || (columns.length <= 5 ? 'portrait' : 'landscape')
+  const targetWidthPx = resolvedOrientation === 'portrait' ? 920 : 1360
+
+  const container = document.createElement('div')
+  container.style.position = 'fixed'
+  container.style.left = '-10000px'
+  container.style.top = '0'
+  container.style.width = `${targetWidthPx}px`
+  container.style.backgroundColor = '#ffffff'
+  container.style.color = '#0f172a'
+  container.style.padding = '24px 28px'
+  container.style.fontFamily = "'Hind Siliguri', 'Inter', system-ui, -apple-system, sans-serif"
+  container.style.boxSizing = 'border-box'
+
+  // Header
+  const headerWrap = document.createElement('div')
+  headerWrap.style.borderBottom = '2px solid #cbd5e1'
+  headerWrap.style.paddingBottom = '12px'
+  headerWrap.style.marginBottom = '16px'
+
+  const brandEl = document.createElement('div')
+  brandEl.textContent = 'BACHELOR HOME ERP'
+  brandEl.style.fontSize = '20px'
+  brandEl.style.fontWeight = '800'
+  brandEl.style.color = '#1e3a8a'
+  brandEl.style.letterSpacing = '0.02em'
+  headerWrap.appendChild(brandEl)
+
+  const titleEl = document.createElement('div')
+  titleEl.textContent = titleEn ? `${titleBn} (${titleEn})` : titleBn
+  titleEl.style.fontSize = '16px'
+  titleEl.style.fontWeight = '700'
+  titleEl.style.color = '#0f172a'
+  titleEl.style.marginTop = '4px'
+  headerWrap.appendChild(titleEl)
+
+  const nowStr = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' })
+  const metaParts = [
+    `তৈরির সময়: ${nowStr} (Asia/Dhaka)`,
+    dateRange ? `সময়কাল: ${dateRange}` : '',
+    filtersApplied ? `ফিল্টার: ${filtersApplied}` : '',
+  ].filter(Boolean)
+
+  const metaEl = document.createElement('div')
+  metaEl.textContent = metaParts.join('  •  ')
+  metaEl.style.fontSize = '11.5px'
+  metaEl.style.color = '#475569'
+  metaEl.style.marginTop = '4px'
+  headerWrap.appendChild(metaEl)
+
+  container.appendChild(headerWrap)
+
+  // Table
+  const table = document.createElement('table')
+  table.style.width = '100%'
+  table.style.borderCollapse = 'collapse'
+  table.style.fontSize = '12px'
+
+  const thead = document.createElement('thead')
+  const headTr = document.createElement('tr')
+  columns.forEach((col) => {
+    const th = document.createElement('th')
+    th.textContent = col.header
+    th.style.backgroundColor = '#1e3a8a'
+    th.style.color = '#ffffff'
+    th.style.fontWeight = '700'
+    th.style.padding = '9px 10px'
+    th.style.border = '1px solid #1e3a8a'
+    th.style.textAlign = col.align || (col.isCurrency ? 'right' : 'left')
+    headTr.appendChild(th)
+  })
+  thead.appendChild(headTr)
+  table.appendChild(thead)
+
+  const tbody = document.createElement('tbody')
+  if (rows.length === 0) {
+    const emptyTr = document.createElement('tr')
+    const emptyTd = document.createElement('td')
+    emptyTd.colSpan = columns.length
+    emptyTd.textContent = 'নির্বাচিত সময়সীমায় কোনো তথ্য পাওয়া যায়নি।'
+    emptyTd.style.textAlign = 'center'
+    emptyTd.style.padding = '18px'
+    emptyTd.style.color = '#64748b'
+    emptyTd.style.border = '1px solid #cbd5e1'
+    emptyTr.appendChild(emptyTd)
+    tbody.appendChild(emptyTr)
+  } else {
+    rows.forEach((row, idx) => {
+      const tr = document.createElement('tr')
+      const isSummary = row.type === 'SUMMARY'
+      const bg = isSummary ? '#e0e7ff' : idx % 2 === 0 ? '#ffffff' : '#f8fafc'
+
+      columns.forEach((col) => {
+        const td = document.createElement('td')
+        td.textContent = formatBengaliPdfCell(row[col.key], col)
+        td.style.backgroundColor = bg
+        td.style.color = isSummary ? '#1e1b4b' : '#0f172a'
+        td.style.fontWeight = isSummary ? '700' : '400'
+        td.style.padding = '7px 10px'
+        td.style.border = '1px solid #cbd5e1'
+        td.style.textAlign = col.align || (col.isCurrency ? 'right' : 'left')
+        tr.appendChild(td)
+      })
+      tbody.appendChild(tr)
+    })
+  }
+  table.appendChild(tbody)
+
+  if (summaryRow) {
+    const tfoot = document.createElement('tfoot')
+    const footTr = document.createElement('tr')
+    columns.forEach((col) => {
+      const td = document.createElement('td')
+      const rawVal = summaryRow[col.key]
+      td.textContent =
+        rawVal !== undefined && rawVal !== null && rawVal !== ''
+          ? formatBengaliPdfCell(rawVal, col)
+          : ''
+      td.style.backgroundColor = '#f1f5f9'
+      td.style.color = '#0f172a'
+      td.style.fontWeight = '700'
+      td.style.padding = '9px 10px'
+      td.style.border = '1px solid #94a3b8'
+      td.style.textAlign = col.align || (col.isCurrency ? 'right' : 'left')
+      footTr.appendChild(td)
+    })
+    tfoot.appendChild(footTr)
+    table.appendChild(tfoot)
+  }
+
+  container.appendChild(table)
+  return container
+}
+
+/**
+ * Exports any standard report table to a native-Bengali A4 PDF via HTML rendering,
+ * avoiding ASCII transliteration/mojibake on Bengali conjuncts and category names.
+ */
+export async function exportStructuredTableToBengaliPDF(
+  options: BengaliTablePdfOptions
+): Promise<void> {
+  const { filename, columns, orientation } = options
+  const resolvedOrientation = orientation || (columns.length <= 5 ? 'portrait' : 'landscape')
+  const minWidth = resolvedOrientation === 'portrait' ? 920 : 1360
+
+  const container = buildBengaliReportPdfElement({
+    ...options,
+    orientation: resolvedOrientation,
+  })
+  document.body.appendChild(container)
+  try {
+    await exportHtmlToPDF(container, filename, {
+      orientation: resolvedOrientation,
+      marginMm: 8,
+      minWidth,
+    })
+  } finally {
+    container.remove()
+  }
 }

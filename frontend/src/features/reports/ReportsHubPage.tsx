@@ -36,9 +36,9 @@ import { getReportExportData } from './reportExportData'
 import {
   type ExportMetadata,
   exportToExcel,
-  exportToPDF,
   triggerBrowserPrint,
 } from '../../lib/exportUtils'
+import { exportStructuredTableToBengaliPDF } from './utils/htmlReportPdfExport'
 
 // Helper icon mapper
 const REPORT_ICONS: Record<string, React.ElementType> = {
@@ -172,28 +172,30 @@ export const ReportsHubPage: React.FC = () => {
         return
       }
 
-      // 2. Standard table PDF fallback
+      // 2. Native Bengali HTML-to-PDF exporter for all standard tabular reports
       const { columns, rows, summaryRow } = getReportExportData(activeReportId, data)
       if (!columns.length) return
 
-      const meta: ExportMetadata = {
-        reportTitle: `${activeReport.titleEn} (${activeReport.titleBn})`,
-        dateRange: `${filters.startDate} to ${filters.endDate}`,
-        filtersApplied: [
-          filters.buildingId ? 'Building Filtered' : '',
-          filters.managerId ? 'Manager Filtered' : '',
+      const filtersApplied =
+        [
+          filters.buildingId ? 'ভবন ফিল্টারকৃত' : '',
+          filters.flatId ? 'ফ্ল্যাট ফিল্টারকৃত' : '',
+          filters.managerId ? 'ম্যানেজার ফিল্টারকৃত' : '',
+          filters.accountId ? 'অ্যাকাউন্ট ফিল্টারকৃত' : '',
         ]
           .filter(Boolean)
-          .join(', ') || 'All System Data',
-      }
-      exportToPDF(
-        activeReport.id.toLowerCase(),
+          .join(', ') || 'সকল সিস্টেম ডেটা (All Data)'
+
+      await exportStructuredTableToBengaliPDF({
+        filename: `${activeReport.id.toLowerCase()}_${filters.startDate}_to_${filters.endDate}`,
+        titleBn: activeReport.titleBn,
+        titleEn: activeReport.titleEn,
+        dateRange: `${filters.startDate} থেকে ${filters.endDate}`,
+        filtersApplied,
         columns,
         rows,
-        meta,
         summaryRow,
-        'landscape'
-      )
+      })
     } finally {
       setIsExporting(false)
     }
@@ -411,7 +413,9 @@ export const ReportsHubPage: React.FC = () => {
             {!isSheetReport && (
               <div className="print-header-banner hidden">
                 <h1 className="text-xl font-bold text-black">BACHELOR HOME ERP — DHAKA, BANGLADESH</h1>
-                <h2 className="text-base font-semibold text-gray-800">{activeReport.titleEn}</h2>
+                <h2 className="text-base font-semibold text-gray-800">
+                  {activeReport.titleBn} ({activeReport.titleEn})
+                </h2>
                 <p className="text-xs text-gray-600">
                   Period: {filters.startDate} to {filters.endDate} | Generated:{' '}
                   {new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' })}
