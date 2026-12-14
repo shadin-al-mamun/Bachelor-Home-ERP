@@ -452,7 +452,32 @@ export function useReceipts(filters?: ReceiptFilters) {
         return []
       }
 
-      let list = (data || []).map((r: any) => {
+      const rawRows = data || []
+      const collectorMap = new Map<string, string>()
+      const collectorIds = Array.from(
+        new Set(
+          rawRows
+            .map((r: any) => r.received_by || r.collected_by)
+            .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0)
+        )
+      )
+      if (collectorIds.length > 0) {
+        try {
+          const { data: profs } = await supabase
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', collectorIds)
+          profs?.forEach((p: any) => {
+            if (p?.id && p?.full_name) {
+              collectorMap.set(p.id, p.full_name)
+            }
+          })
+        } catch (profErr) {
+          console.warn('Receipt collector profile lookup warning:', profErr)
+        }
+      }
+
+      let list = rawRows.map((r: any) => {
         let b = r.boarder
         if (Array.isArray(b)) b = b.length > 0 ? b[0] : null
         let acc = r.destination_account
@@ -483,12 +508,18 @@ export function useReceipts(filters?: ReceiptFilters) {
           }
         })
 
+        const collectorId = r.received_by || r.collected_by
+        const resolvedCollectorName =
+          (collectorId ? collectorMap.get(collectorId) : undefined) ||
+          r.collector_name ||
+          'ম্যানেজার'
+
         return {
           ...r,
           boarder_name: b?.full_name || r.boarder_name || 'অজানা বর্ডার',
           boarder_code: b?.boarder_code || r.boarder_code || '',
           boarder_phone: b?.phone_number || r.boarder_phone || '',
-          collector_name: 'ম্যানেজার',
+          collector_name: resolvedCollectorName,
           account_name: acc?.account_name || 'ক্যাশ একাউন্ট',
           items,
           allocations,

@@ -206,5 +206,53 @@ describe('computeAccountLedger - Account-Scoped Running Balance Calculation', ()
     // 3000 + 25000 - 4000 - 3000 = 21000
     expect(latest.runningBalance).toBe(21000)
   })
+
+  it('preserves received_by / paid_by actor names and supports searching ledger by actor name', () => {
+    const entriesWithActors: LedgerEntry[] = [
+      {
+        id: 'rc-admin-1',
+        date: '2026-12-10T10:00:00Z',
+        accountId: 'acc-enamul',
+        accountName: 'ম্যানেজার ক্যাশ ড্রয়ার (বিথীকা)',
+        type: 'RECEIPT',
+        typeLabel: 'বিল আদায় (রিসিপ্ট)',
+        referenceNo: 'RCT-2612-7500',
+        description: 'বর্ডার থেকে সংগ্রহ (CASH)',
+        actorLabel: 'রিসিভ বাই (Received by)',
+        actorName: 'মোঃ আব্দুল্লাহ আল মামুন',
+        credit: 7500,
+        debit: 0,
+        runningBalance: 0,
+      },
+      {
+        id: 'exp-mgr-1',
+        date: '2026-12-11T10:00:00Z',
+        accountId: 'acc-enamul',
+        accountName: 'ম্যানেজার ক্যাশ ড্রয়ার (বিথীকা)',
+        type: 'EXPENSE',
+        typeLabel: 'হোস্টেল খরচ (ব্যয়)',
+        referenceNo: 'EXP-2612-0985',
+        description: 'বাজার খরচ',
+        actorLabel: 'পেইড বাই (Paid by)',
+        actorName: 'মোঃ এনামুল হক',
+        credit: 0,
+        debit: 985,
+        runningBalance: 0,
+      },
+    ]
+
+    const filtered = computeAccountLedger({
+      rawEntries: entriesWithActors,
+      selectedAccountId: 'acc-enamul',
+      dateFilter: 'ALL',
+      searchQuery: 'আব্দুল্লাহ আল মামুন',
+    })
+
+    expect(filtered).toHaveLength(1)
+    expect(filtered[0].referenceNo).toBe('RCT-2612-7500')
+    expect(filtered[0].actorLabel).toBe('রিসিভ বাই (Received by)')
+    expect(filtered[0].actorName).toBe('মোঃ আব্দুল্লাহ আল মামুন')
+    expect(filtered[0].runningBalance).toBe(7500)
+  })
 })
 

@@ -44,6 +44,8 @@ export interface LedgerEntry {
   typeLabel: string
   referenceNo: string
   description: string
+  actorLabel?: string
+  actorName?: string
   credit: number // Inflow
   debit: number  // Outflow
   runningBalance: number
@@ -106,7 +108,8 @@ export function computeAccountLedger({
       (item) =>
         item.referenceNo.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
-        item.accountName.toLowerCase().includes(q)
+        item.accountName.toLowerCase().includes(q) ||
+        (item.actorName || '').toLowerCase().includes(q)
     )
   }
 
@@ -147,6 +150,17 @@ export const FinancialAccountsPage: React.FC = () => {
   const managerUsers = useMemo(() => {
     return usersList.filter((u) => u.role === 'MANAGER' || u.role === 'ADMIN')
   }, [usersList])
+
+  const userNameMap = useMemo(() => {
+    const map = new Map<string, string>()
+    usersList.forEach((u) => {
+      if (u.id && u.full_name) map.set(u.id, u.full_name)
+    })
+    if (currentUser?.id && currentUser?.full_name) {
+      map.set(currentUser.id, currentUser.full_name)
+    }
+    return map
+  }, [usersList, currentUser])
 
   const updateAccountMutation = useUpdateFinancialAccountMutation()
 
@@ -228,6 +242,11 @@ export const FinancialAccountsPage: React.FC = () => {
   // Build Comprehensive Running Ledger Entries (Scoped to visible accounts)
   const rawLedgerEntries = useMemo(() => {
     const list: LedgerEntry[] = []
+    const resolveActor = (userId?: string | null, hydratedName?: string | null, defaultFallback = 'ম্যানেজার') => {
+      if (userId && userNameMap.has(userId)) return userNameMap.get(userId)!
+      if (hydratedName && hydratedName.trim() !== '' && hydratedName !== 'ম্যানেজার') return hydratedName
+      return hydratedName || defaultFallback
+    }
 
     // 0. Opening Balance entries for visible accounts
     visibleAccounts.forEach((acc) => {
@@ -242,6 +261,8 @@ export const FinancialAccountsPage: React.FC = () => {
         typeLabel: 'প্রারম্ভিক ব্যালেন্স (Opening)',
         referenceNo: acc.account_number || 'OPENING',
         description: `প্রারম্ভিক ব্যালেন্স নির্ধারণ ${acc.opening_balance_source ? `(${acc.opening_balance_source})` : ''}`,
+        actorLabel: 'সেটকৃত',
+        actorName: acc.opening_balance_source || 'অ্যাডমিন',
         credit: openBal,
         debit: 0,
         runningBalance: 0,
@@ -262,6 +283,8 @@ export const FinancialAccountsPage: React.FC = () => {
         typeLabel: 'বিল আদায় (রিসিপ্ট)',
         referenceNo: r.receipt_number,
         description: `বর্ডার ${r.boarder_name} থেকে সংগ্রহ (${r.payment_method})`,
+        actorLabel: 'রিসিভ বাই (Received by)',
+        actorName: resolveActor(r.received_by, r.collector_name),
         credit: Number(r.amount) || 0,
         debit: 0,
         runningBalance: 0,
@@ -280,6 +303,8 @@ export const FinancialAccountsPage: React.FC = () => {
         typeLabel: 'বিক্রয়/অন্যান্য আয়',
         referenceNo: inc.income_voucher_no,
         description: `${inc.category_name}: ${inc.description}`,
+        actorLabel: 'রিসিভ বাই (Received by)',
+        actorName: resolveActor(inc.received_by, inc.receiver_name),
         credit: Number(inc.amount) || 0,
         debit: 0,
         runningBalance: 0,
@@ -303,6 +328,8 @@ export const FinancialAccountsPage: React.FC = () => {
           : 'হোস্টেল খরচ (ব্যয়)',
         referenceNo: exp.expense_voucher_no,
         description: `${exp.category_name}: ${exp.description}`,
+        actorLabel: 'পেইড বাই (Paid by)',
+        actorName: resolveActor(exp.paid_by, exp.payer_name),
         credit: 0,
         debit: Number(exp.amount) || 0,
         runningBalance: 0,
@@ -312,6 +339,12 @@ export const FinancialAccountsPage: React.FC = () => {
     // 4. Internal Transfers (Only Approved transfers affect ledger & balances)
     transfers.forEach((trf) => {
       if (trf.status === 'PENDING' || trf.status === 'REJECTED') return
+      const transferActor = resolveActor(trf.created_by, trf.creator_name)
+      const transferReviewer = trf.reviewer_name || (trf.reviewed_by ? userNameMap.get(trf.reviewed_by) : null)
+      const actorDisplay = transferReviewer
+        ? `${transferActor} (রিসিভ: ${transferReviewer})`
+        : transferActor
+
       // Outflow for from_account
       if (visibleAccountIds.has(trf.from_account_id)) {
         list.push({
@@ -323,6 +356,8 @@ export const FinancialAccountsPage: React.FC = () => {
           typeLabel: 'স্থানান্তর প্রদান (Debit)',
           referenceNo: trf.transfer_number,
           description: `${trf.to_account_name} এ ট্রান্সফার ${trf.remarks ? `(${trf.remarks})` : ''}`,
+          actorLabel: 'ট্রান্সফারকারী',
+          actorName: actorDisplay,
           credit: 0,
           debit: Number(trf.amount) || 0,
           runningBalance: 0,
@@ -340,6 +375,8 @@ export const FinancialAccountsPage: React.FC = () => {
           typeLabel: 'স্থানান্তর গ্রহণ (Credit)',
           referenceNo: trf.transfer_number,
           description: `${trf.from_account_name} থেকে প্রাপ্তি ${trf.remarks ? `(${trf.remarks})` : ''}`,
+          actorLabel: 'ট্রান্সফারকারী',
+          actorName: actorDisplay,
           credit: Number(trf.amount) || 0,
           debit: 0,
           runningBalance: 0,
@@ -349,7 +386,7 @@ export const FinancialAccountsPage: React.FC = () => {
 
     // Sort Chronologically (oldest to newest)
     return list.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-  }, [visibleAccounts, visibleAccountIds, receipts, incomes, expenses, transfers])
+  }, [visibleAccounts, visibleAccountIds, receipts, incomes, expenses, transfers, userNameMap])
 
   // Helper to compute live effective balance for an account from shared ledger rules
   const getAccountEffectiveBalance = useMemo(() => {
@@ -709,13 +746,14 @@ export const FinancialAccountsPage: React.FC = () => {
         {/* Ledger Table */}
         <div className="rounded-2xl border border-slate-800 overflow-hidden bg-slate-950/60">
           <div className="overflow-x-auto touch-pan-x">
-            <table className="w-full min-w-[780px] text-left text-xs">
+            <table className="w-full min-w-[900px] text-left text-xs">
               <thead className="bg-slate-950/80 text-slate-400 font-semibold border-b border-slate-800">
                 <tr>
                   <th className="py-3 px-3 whitespace-nowrap">তারিখ</th>
                   <th className="py-3 px-3 whitespace-nowrap">ভাউচার / রেফারেন্স নং</th>
                   <th className="py-3 px-3 whitespace-nowrap">অ্যাকাউন্ট</th>
                   <th className="py-3 px-3">বিবরণ / খাত</th>
+                  <th className="py-3 px-3 whitespace-nowrap">রিসিভ / পেইড বাই</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">ক্রেডিট / জমা (৳)</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">ডেবিট / খরচ (৳)</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">রানিং ব্যালেন্স (৳)</th>
@@ -724,7 +762,7 @@ export const FinancialAccountsPage: React.FC = () => {
               <tbody className="divide-y divide-slate-800/60">
                 {filteredLedger.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-500">
+                    <td colSpan={8} className="py-8 text-center text-slate-500">
                       কোনো লেনদেন রেকর্ড পাওয়া যায়নি। নতুন আদায় বা খরচ এন্ট্রি করলে স্বয়ংক্রিয়ভাবে খতিয়ানে যুক্ত হবে।
                     </td>
                   </tr>
@@ -747,6 +785,22 @@ export const FinancialAccountsPage: React.FC = () => {
                         <span className="text-[10px] text-slate-500">
                           {row.typeLabel}
                         </span>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        {row.actorName ? (
+                          <div>
+                            <span className="text-slate-200 font-medium block">
+                              {row.actorName}
+                            </span>
+                            {row.actorLabel && (
+                              <span className="text-[10px] text-slate-500 block">
+                                {row.actorLabel}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-600">—</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                         {row.credit > 0 ? `+${formatCurrencyBn(row.credit)}` : '—'}
