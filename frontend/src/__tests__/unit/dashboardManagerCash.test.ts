@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ManagerCashBreakdownItem } from '@/features/dashboard/api/useOwnerDashboard'
+import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
+import { filterReceiptsForManager, filterExpensesForManager } from '@/utils/managerScoping'
 
 describe('Dashboard Manager Cash Custody Ledger & Breakdown Logic', () => {
   it('correctly calculates manager live cash balances from receipts, expenses, and transfers', () => {
@@ -114,5 +116,75 @@ describe('Dashboard Manager Cash Custody Ledger & Breakdown Logic', () => {
 
     // Total Cash in Custody MUST be exactly 8,266 (not 16,266)
     expect(totalCashInCustody).toBe(8266)
+  })
+
+  it('produces identical cash balances for Super Admin and Manager even when Super Admin collects receipts or pays expenses on the manager account', () => {
+    const enamulAcc = {
+      id: 'acc-enamul',
+      opening_balance: 0,
+      current_balance: 0,
+    }
+    const anisAcc = {
+      id: 'acc-anis',
+      opening_balance: 7019,
+      current_balance: 0,
+    }
+
+    const receipts = [
+      // Collected by Enamul himself: 151,415
+      { id: 'r1', destination_account_id: 'acc-enamul', received_by: 'p-enamul', amount: 151415, is_void: false, payment_method: 'CASH' },
+      // Collected by Super Admin into Enamul's drawer (+7,500)
+      { id: 'r2', destination_account_id: 'acc-enamul', received_by: 'p-admin', amount: 7500, is_void: false, payment_method: 'CASH', remarks: '[SECURITY_DEPOSIT]' },
+      // Non-cash opening deposit must NOT inflate cash balance
+      { id: 'r3', destination_account_id: 'acc-enamul', received_by: 'p-admin', amount: 5000, is_void: false, payment_method: 'CASH', remarks: '[OPENING_DEPOSIT]' },
+      // Anis receipts: 32,947
+      { id: 'r4', destination_account_id: 'acc-anis', received_by: 'p-anis', amount: 32947, is_void: false, payment_method: 'CASH' },
+    ]
+
+    const expenses = [
+      // Expense paid by Super Admin from Anisuzzaman's drawer (-985)
+      { id: 'e1', source_account_id: 'acc-anis', paid_by: 'p-admin', flat_id: null, building_id: null, amount: 985, approval_status: 'APPROVED' },
+    ]
+
+    // 1. Admin / Unscoped balance computation
+    const enamulAdminBal = computeSingleAccountLiveBalance({
+      account: enamulAcc,
+      receipts,
+      incomes: [],
+      expenses,
+      transfers: [],
+    })
+    const anisAdminBal = computeSingleAccountLiveBalance({
+      account: anisAcc,
+      receipts,
+      incomes: [],
+      expenses,
+      transfers: [],
+    })
+
+    expect(enamulAdminBal).toBe(158915)
+    expect(anisAdminBal).toBe(38981) // 7019 + 32947 - 985
+
+    // 2. Manager-filtered lists INCLUDING assignedAccountId must match Admin 100%
+    const enamulMgrReceipts = filterReceiptsForManager(receipts, 'p-enamul', ['flat-bithika'], true, undefined, 'acc-enamul')
+    const anisMgrExpenses = filterExpensesForManager(expenses, 'p-anis', ['flat-sattar'], [], true, 'acc-anis')
+
+    const enamulMgrBal = computeSingleAccountLiveBalance({
+      account: enamulAcc,
+      receipts: enamulMgrReceipts,
+      incomes: [],
+      expenses: [],
+      transfers: [],
+    })
+    const anisMgrBal = computeSingleAccountLiveBalance({
+      account: anisAcc,
+      receipts: filterReceiptsForManager(receipts, 'p-anis', ['flat-sattar'], true, undefined, 'acc-anis'),
+      incomes: [],
+      expenses: anisMgrExpenses,
+      transfers: [],
+    })
+
+    expect(enamulMgrBal).toBe(enamulAdminBal)
+    expect(anisMgrBal).toBe(anisAdminBal)
   })
 })

@@ -14,6 +14,7 @@ import type {
 import {
   MOCK_ACCOUNTS as BASE_MOCK_ACCOUNTS,
   getStoredFinancialAccounts,
+  getVisibleFinancialAccounts,
 } from '@/features/billing/api/useReceipts'
 import { getStoredAdvances, getStoredPayroll } from '@/features/hr/api/useHR'
 
@@ -39,6 +40,7 @@ export interface ExpenseFilters {
   dateRange?: 'ALL' | 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH' | 'CUSTOM'
   startDate?: string
   endDate?: string
+  assignedAccountIds?: string[]
 }
 
 export interface RecordExpenseInput {
@@ -489,8 +491,14 @@ export function useExpenses(filters?: ExpenseFilters, options?: { enabled?: bool
         let list = await mergeSalaryExpenses([...MOCK_EXPENSES], localAccMap, profile)
 
         if (isManager) {
+          const resolvedAccIds =
+            filters?.assignedAccountIds ??
+            getVisibleFinancialAccounts(getStoredFinancialAccounts(), profile).map((a) => a.id)
+          const assignedAccSet = new Set(resolvedAccIds)
+
           list = list.filter((e) => {
             if (profile?.id && e.paid_by === profile.id) return true
+            if (e.source_account_id && assignedAccSet.has(e.source_account_id)) return true
             if (e.flat_id && assignedFlats.includes(e.flat_id)) return true
             if (e.building_id && assignedBuildings.includes(e.building_id)) return true
             if (e.expense_voucher_no?.startsWith('ADV-') || e.expense_voucher_no?.startsWith('PAY-')) return true
@@ -716,11 +724,26 @@ export function useExpenses(filters?: ExpenseFilters, options?: { enabled?: bool
         list = list.filter((e) => e.expense_date && e.expense_date.startsWith(monthPrefix))
       }
 
-      // Manager-to-Manager Isolation: Manager can ONLY see expenses they paid/recorded
-      // or expenses strictly tied to their assigned flat or building, or their advance vouchers
+      // Manager-to-Manager Isolation: Manager sees expenses they paid/recorded,
+      // expenses drawn from their assigned cash drawer account, or expenses tied to their assigned flats/buildings
       if (isManager) {
+        let resolvedAccIds = filters?.assignedAccountIds
+        if (!resolvedAccIds) {
+          try {
+            const { data: accData } = await supabase
+              .from('financial_accounts')
+              .select('id, account_name, account_number, account_type, assigned_manager_id, is_active')
+              .eq('is_active', true)
+            resolvedAccIds = getVisibleFinancialAccounts((accData || []) as FinancialAccount[], profile).map((a) => a.id)
+          } catch {
+            resolvedAccIds = []
+          }
+        }
+        const assignedAccSet = new Set(resolvedAccIds)
+
         list = list.filter((e) => {
           if (profile?.id && e.paid_by === profile.id) return true
+          if (e.source_account_id && assignedAccSet.has(e.source_account_id)) return true
           if (e.flat_id && assignedFlats.includes(e.flat_id)) return true
           if (e.building_id && assignedBuildings.includes(e.building_id)) return true
           if (e.expense_voucher_no?.startsWith('ADV-') || e.expense_voucher_no?.startsWith('PAY-')) return true

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
+import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
 
 // ==============================================================================
 // Types & Interfaces
@@ -367,7 +368,10 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         let allCharges = (chargesRes.data || []).filter(
           (c: any) => c.status !== 'VOID' && c.charge_type !== 'SECURITY_DEPOSIT'
         )
-        let allReceipts = (receiptsRes.data || []).filter((r: any) => {
+        // Raw cash-ledger streams (unfiltered by flat/collector) so manager cash drawer balances
+        // stay 100% identical between Super Admin and Manager views.
+        const cashLedgerReceipts = [...(receiptsRes.data || [])]
+        let allReceipts = cashLedgerReceipts.filter((r: any) => {
           const remarks = String(r?.remarks || '')
           const ref = String(r?.transaction_reference || '')
           const method = String(r?.payment_method || '')
@@ -422,6 +426,8 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             })
           }
         })
+
+        const cashLedgerExpenses = [...allExpenses]
 
         let managerAccounts = (managerAccountsRes.data || []).filter((a: any) =>
           a.account_type === 'CASH_MANAGER' ||
@@ -652,39 +658,16 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         const allProfiles = (profilesRes?.data || []) as any[]
 
         const managerCashBreakdown: ManagerCashBreakdownItem[] = managerAccounts.map((a: any) => {
-          const accId = a.id
-          const openBal = Number(a.opening_balance) || 0
+          const liveBalance = computeSingleAccountLiveBalance({
+            account: a,
+            receipts: cashLedgerReceipts,
+            incomes: allIncomes,
+            expenses: cashLedgerExpenses,
+            transfers: allTransfers,
+          })
 
-          const creditReceipts = allReceipts
-            .filter((r: any) => r.destination_account_id === accId && !r.is_void)
-            .reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0)
-
-          const creditIncomes = allIncomes
-            .filter((inc: any) => inc.destination_account_id === accId)
-            .reduce((sum: number, inc: any) => sum + (Number(inc.amount) || 0), 0)
-
-          const creditTransfers = allTransfers
-            .filter((t: any) => t.to_account_id === accId)
-            .reduce((sum: number, t: any) => sum + (Number(t.amount) || 0), 0)
-
-          const debitExpenses = allExpenses
-            .filter((e: any) => e.source_account_id === accId && e.approval_status !== 'REJECTED')
-            .reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0)
-
-          const debitTransfers = allTransfers
-            .filter((t: any) => t.from_account_id === accId)
-            .reduce((sum: number, t: any) => sum + (Number(t.amount) || 0), 0)
-
-          const totalCredits = openBal + creditReceipts + creditIncomes + creditTransfers
-          const totalDebits = debitExpenses + debitTransfers
-          const hasVoucherActivity =
-            creditReceipts + creditIncomes + creditTransfers + debitExpenses + debitTransfers > 0 || openBal > 0
-          const liveBalance = hasVoucherActivity
-            ? Math.max(0, totalCredits - totalDebits)
-            : (Number(a.current_balance) || 0)
-
-          // Background sync to database if drifted
-          if (isSupabaseConfigured && a.id && Number(a.current_balance) !== liveBalance) {
+          // Background sync to database if drifted (Admin/Super Admin only)
+          if (!isManager && isSupabaseConfigured && a.id && Number(a.current_balance) !== liveBalance) {
             supabase
               .from('financial_accounts')
               .update({ current_balance: liveBalance })

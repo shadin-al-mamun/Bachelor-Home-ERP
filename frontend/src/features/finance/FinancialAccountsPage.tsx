@@ -29,6 +29,7 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import { useUsersList } from '@/features/governance/api/useUserManagement'
 import { CreateFinancialAccountModal } from './components/CreateFinancialAccountModal'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
+import { computeSingleAccountLiveBalance } from './utils/accountBalance'
 import type { FinancialAccount } from '@/types/database'
 import { Link } from 'react-router-dom'
 import { Modal } from '@/components/common/Modal'
@@ -118,16 +119,6 @@ export const FinancialAccountsPage: React.FC = () => {
   const isManager = currentUser?.role === 'MANAGER'
 
   const { data: accounts = [], refetch: refetchAccounts } = useFinancialAccounts()
-  const { data: receipts = [] } = useReceipts({ status: 'VALID' })
-  const { data: expenses = [] } = useExpenses({ status: 'APPROVED' })
-  const { data: incomes = [] } = useIncomes()
-  const { data: transfers = [] } = useAccountTransfers()
-  const { data: usersList = [] } = useUsersList()
-
-  const managerUsers = useMemo(() => {
-    return usersList.filter((u) => u.role === 'MANAGER' || u.role === 'ADMIN')
-  }, [usersList])
-
   // Filter accounts visible to the current user (Managers ONLY see their assigned account)
   const visibleAccounts = useMemo(() => {
     return getVisibleFinancialAccounts(accounts, currentUser)
@@ -136,6 +127,26 @@ export const FinancialAccountsPage: React.FC = () => {
   const visibleAccountIds = useMemo(() => {
     return new Set(visibleAccounts.map((a) => a.id))
   }, [visibleAccounts])
+
+  const visibleAccountIdList = useMemo(() => {
+    return visibleAccounts.map((a) => a.id)
+  }, [visibleAccounts])
+
+  const { data: receipts = [] } = useReceipts({
+    status: 'VALID',
+    assignedAccountIds: isManager ? visibleAccountIdList : undefined,
+  })
+  const { data: expenses = [] } = useExpenses({
+    status: 'APPROVED',
+    assignedAccountIds: isManager ? visibleAccountIdList : undefined,
+  })
+  const { data: incomes = [] } = useIncomes()
+  const { data: transfers = [] } = useAccountTransfers()
+  const { data: usersList = [] } = useUsersList()
+
+  const managerUsers = useMemo(() => {
+    return usersList.filter((u) => u.role === 'MANAGER' || u.role === 'ADMIN')
+  }, [usersList])
 
   const updateAccountMutation = useUpdateFinancialAccountMutation()
 
@@ -340,19 +351,18 @@ export const FinancialAccountsPage: React.FC = () => {
     return list.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
   }, [visibleAccounts, visibleAccountIds, receipts, incomes, expenses, transfers])
 
-  // Helper to compute live effective balance for an account from ledger entries
+  // Helper to compute live effective balance for an account from shared ledger rules
   const getAccountEffectiveBalance = useMemo(() => {
     return (acc: FinancialAccount) => {
-      const accEntries = rawLedgerEntries.filter((e) => e.accountId === acc.id)
-      if (accEntries.length > 0) {
-        const net = accEntries.reduce((sum, e) => sum + e.credit - e.debit, 0)
-        return Math.max(0, net)
-      }
-      const cur = Number(acc.current_balance) || 0
-      const open = Number(acc.opening_balance) || 0
-      return cur > 0 ? cur : open
+      return computeSingleAccountLiveBalance({
+        account: acc,
+        receipts,
+        incomes,
+        expenses,
+        transfers,
+      })
     }
-  }, [rawLedgerEntries])
+  }, [receipts, incomes, expenses, transfers])
 
   // Total Balance across visible accounts
   const totalHostelFunds = useMemo(() => {

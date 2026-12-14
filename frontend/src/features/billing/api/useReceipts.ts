@@ -255,6 +255,7 @@ export interface ReceiptFilters {
   status?: 'ALL' | 'VALID' | 'VOID'
   boarderId?: string
   paymentMethod?: PaymentMethod | 'ALL'
+  assignedAccountIds?: string[]
 }
 
 /**
@@ -361,9 +362,15 @@ export function useReceipts(filters?: ReceiptFilters) {
         }
 
         if (isManager) {
+          const resolvedAccIds =
+            filters?.assignedAccountIds ??
+            getVisibleFinancialAccounts(getStoredFinancialAccounts(), profile).map((a) => a.id)
+          const assignedAccSet = new Set(resolvedAccIds)
+
           result = result.filter((r: any) => {
             const collectorId = r.received_by || r.collected_by
             if (profile?.id && collectorId === profile.id) return true
+            if (r.destination_account_id && assignedAccSet.has(r.destination_account_id)) return true
             if (collectorId && profile?.id && collectorId !== profile.id) return false
             return true
           })
@@ -492,13 +499,29 @@ export function useReceipts(filters?: ReceiptFilters) {
         list = filterReceiptsBySearch(list, filters.search)
       }
 
-      // Manager-to-Manager Isolation: Manager can only see receipts collected by themselves
-      // or receipts linked to their assigned flats / assigned cash drawer
+      // Manager-to-Manager Isolation: Manager can see receipts collected by themselves
+      // OR receipts deposited directly into their assigned cash drawer account.
+      // Receipts collected by another user into some other account stay hidden.
       if (isManager) {
+        let resolvedAccIds = filters?.assignedAccountIds
+        if (!resolvedAccIds) {
+          try {
+            const { data: accData } = await supabase
+              .from('financial_accounts')
+              .select('id, account_name, account_number, account_type, assigned_manager_id, is_active')
+              .eq('is_active', true)
+            resolvedAccIds = getVisibleFinancialAccounts((accData || []) as FinancialAccount[], profile).map((a) => a.id)
+          } catch {
+            resolvedAccIds = []
+          }
+        }
+        const assignedAccSet = new Set(resolvedAccIds)
+
         list = list.filter((r: any) => {
           const collectorId = r.received_by || r.collected_by
           if (profile?.id && collectorId === profile.id) return true
-          // If another manager collected it, hide it completely!
+          if (r.destination_account_id && assignedAccSet.has(r.destination_account_id)) return true
+          // If another user collected it into a different account, hide it
           if (collectorId && profile?.id && collectorId !== profile.id) return false
           return true
         })
