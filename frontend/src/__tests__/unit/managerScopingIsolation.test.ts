@@ -13,6 +13,7 @@ import {
   filterKitchenFlatsForManager,
   filterReceiptsForManager,
   filterExpensesForManager,
+  filterIncomesForManager,
 } from '@/utils/managerScoping'
 import { getVisibleFinancialAccounts } from '@/features/billing/api/useReceipts'
 import type { Profile, FinancialAccount } from '@/types/database'
@@ -507,6 +508,50 @@ describe('Manager Building & Flat Scoping and Cross-Manager Isolation Engine', (
       expect(countToday).toBe(5)
       expect(mealAttendanceRate).toBe(100)
       expect(estimatedMonthlyMealBill).toBe(9000)
+    })
+
+    it('Cross-Manager Income Isolation: scopes non-rent incomes by manager account, receiver, and flats while keeping Super Admin unscoped', () => {
+      const mockIncomes = [
+        {
+          id: 'inc-enamul',
+          amount: 4500,
+          received_by: managerEnamulProfile.id,
+          destination_account_id: 'acc-enamul',
+          flat_id: FLAT_301_ID,
+          building_id: BITHIKA_HOUSE_BLD_ID,
+        },
+        {
+          id: 'inc-admin-into-enamul',
+          amount: 2000,
+          received_by: superAdminProfile.id,
+          destination_account_id: 'acc-enamul',
+          flat_id: null,
+          building_id: null,
+        },
+        {
+          id: 'inc-tanvir',
+          amount: 5000,
+          received_by: managerTanvirProfile.id,
+          destination_account_id: 'acc-tanvir',
+          flat_id: FLAT_206_ID,
+          building_id: SATTAR_TOWER_BLD_ID,
+        },
+      ]
+
+      const enamulIncomes = filterIncomesForManager(
+        mockIncomes,
+        managerEnamulProfile.id,
+        enamulAssignedFlats,
+        enamulAssignedBuildings,
+        true,
+        ['acc-enamul']
+      )
+      expect(enamulIncomes.map((i) => i.id)).toEqual(['inc-enamul', 'inc-admin-into-enamul'])
+      expect(enamulIncomes.reduce((s, i) => s + i.amount, 0)).toBe(6500)
+
+      const adminIncomes = filterIncomesForManager(mockIncomes, superAdminProfile.id, [], [], false)
+      expect(adminIncomes).toHaveLength(3)
+      expect(adminIncomes.reduce((s, i) => s + i.amount, 0)).toBe(11500)
     })
   })
 })

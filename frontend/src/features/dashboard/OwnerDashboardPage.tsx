@@ -706,7 +706,21 @@ export const OwnerDashboardPage: React.FC = () => {
               </div>
 
               <div className="text-2xl sm:text-3xl font-extrabold font-mono text-emerald-300 mt-1.5">
-                ৳{(Number(kpis.total_collected_month) || 0).toLocaleString('en-IN')}
+                ৳{((Number(kpis.total_collected_month) || 0) + (Number(kpis.non_rent_incomes_month) || 0)).toLocaleString('en-IN')}
+              </div>
+
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                <span className="text-slate-400">
+                  ভাড়া ও বিল: <strong className="text-emerald-300 font-mono">৳{(Number(kpis.total_collected_month) || 0).toLocaleString('en-IN')}</strong>
+                </span>
+                {(Number(kpis.non_rent_incomes_month) || 0) > 0 && (
+                  <>
+                    <span className="text-slate-600">•</span>
+                    <span className="text-slate-400">
+                      অন্যান্য আয়: <strong className="text-teal-300 font-mono">+৳{(Number(kpis.non_rent_incomes_month) || 0).toLocaleString('en-IN')}</strong>
+                    </span>
+                  </>
+                )}
               </div>
 
               <p className="text-[10px] text-slate-400 mt-1">

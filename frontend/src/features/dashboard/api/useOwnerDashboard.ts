@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
 import { computeUpcomingAdvanceSummary } from '@/features/accommodation/utils/seatOccupancy'
+import { filterIncomesForManager } from '@/utils/managerScoping'
 
 // ==============================================================================
 // Types & Interfaces
@@ -334,7 +335,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           supabase.from('boarder_charges').select('amount, paid_amount, status, due_date, billing_month, boarder_id, charge_type').neq('status', 'VOID'),
           supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id, payment_method, transaction_reference, remarks').eq('is_void', false),
           supabase.from('expenses').select('id, amount, approval_status, expense_date, paid_by, flat_id, building_id, source_account_id, expense_voucher_no, description').eq('approval_status', 'APPROVED'),
-          supabase.from('incomes').select('id, amount, income_date, destination_account_id'),
+          supabase.from('incomes').select('id, amount, income_date, destination_account_id, flat_id, building_id, received_by'),
           supabase
             .from('financial_accounts')
             .select('id, account_name, account_number, account_type, opening_balance, current_balance, is_active, assigned_manager_id')
@@ -391,6 +392,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         })
         let allExpenses = (expensesRes.data || []) as any[]
         let allIncomes = incomesRes.data || []
+        const cashLedgerIncomes = [...allIncomes]
         let allGuestBookings = (guestBookingsRes.data || []) as any[]
         let mealsToday = mealsTodayRes.data || []
         let mealsTomorrow = mealsTomorrowRes.data || []
@@ -508,6 +510,17 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             }
             return a.account_number === 'MGR-CASH-01'
           })
+
+          // 9. Cross-Manager Income Isolation:
+          // Manager only sees non-rent incomes received by them, into their drawer, or for their flats/buildings
+          allIncomes = filterIncomesForManager(
+            allIncomes,
+            profile?.id,
+            assignedFlats,
+            assignedBuildings,
+            true,
+            managerAccounts.map((a: any) => a.id)
+          )
         }
 
         // Identify all seats with departure notice (upcoming vacant seats) and how many of them
@@ -655,7 +668,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           const liveBalance = computeSingleAccountLiveBalance({
             account: a,
             receipts: cashLedgerReceipts,
-            incomes: allIncomes,
+            incomes: cashLedgerIncomes,
             expenses: cashLedgerExpenses,
             transfers: allTransfers,
           })

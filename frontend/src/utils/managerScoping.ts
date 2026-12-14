@@ -277,3 +277,45 @@ export function filterExpensesForManager<
     return false
   })
 }
+
+/**
+ * Filters non-rent incomes for manager isolation:
+ * A manager sees incomes they received, incomes deposited into their assigned cash drawer,
+ * or incomes strictly tied to their assigned flats/buildings.
+ */
+export function filterIncomesForManager<
+  T extends {
+    received_by?: string | null
+    flat_id?: string | null
+    building_id?: string | null
+    destination_account_id?: string | null
+  }
+>(
+  incomes: T[],
+  currentUserId: string | undefined,
+  assignedFlats: string[],
+  assignedBuildings: string[],
+  isManager: boolean,
+  assignedAccountIds?: Iterable<string>
+): T[] {
+  if (!isManager) return incomes
+  const allowedFlats = new Set(assignedFlats)
+  const allowedBuildings = new Set(assignedBuildings)
+  const allowedAccounts = assignedAccountIds ? new Set(assignedAccountIds) : new Set<string>()
+
+  return incomes.filter((inc) => {
+    if (currentUserId && inc.received_by === currentUserId) {
+      return true
+    }
+    if (inc.destination_account_id && allowedAccounts.has(inc.destination_account_id)) {
+      return true
+    }
+    if (inc.flat_id && allowedFlats.has(inc.flat_id)) {
+      return true
+    }
+    if (inc.building_id && allowedBuildings.has(inc.building_id)) {
+      return true
+    }
+    return false
+  })
+}
