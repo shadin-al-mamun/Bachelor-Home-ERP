@@ -706,11 +706,7 @@ export const OwnerDashboardPage: React.FC = () => {
               </div>
 
               <div className="text-2xl sm:text-3xl font-extrabold font-mono text-emerald-300 mt-1.5">
-                ৳{kpis.total_collected_month >= 1000
-                  ? (kpis.total_collected_month % 1000 === 0
-                    ? (kpis.total_collected_month / 1000).toFixed(0)
-                    : (kpis.total_collected_month / 1000).toFixed(1)) + 'k'
-                  : kpis.total_collected_month.toLocaleString('en-IN')}
+                ৳{(Number(kpis.total_collected_month) || 0).toLocaleString('en-IN')}
               </div>
 
               <p className="text-[10px] text-slate-400 mt-1">
@@ -784,7 +780,7 @@ export const OwnerDashboardPage: React.FC = () => {
 
                 <div className={`text-2xl sm:text-3xl font-extrabold font-mono ${kpis.net_operating_income >= 0 ? 'text-cyan-300' : 'text-rose-400'
                   } mt-1.5`}>
-                  ৳{(kpis.net_operating_income / 1000).toFixed(1)}k
+                  {kpis.net_operating_income < 0 ? '-' : ''}৳{Math.abs(Number(kpis.net_operating_income) || 0).toLocaleString('en-IN')}
                 </div>
 
                 <p className="text-[10px] text-slate-400 mt-1">
@@ -1056,8 +1052,8 @@ export const OwnerDashboardPage: React.FC = () => {
 
                 return (
                   <div key={point.month_label} className="flex flex-col items-center h-full justify-end group">
-                    <div className="text-[9px] font-mono text-cyan-400 font-bold opacity-0 group-hover:opacity-100 transition-opacity mb-1">
-                      +{(point.surplus / 1000).toFixed(0)}k
+                    <div className="text-[9px] font-mono text-cyan-400 font-bold opacity-0 group-hover:opacity-100 transition-opacity mb-1 whitespace-nowrap">
+                      {point.surplus < 0 ? '-' : '+'}৳{Math.abs(Math.round(Number(point.surplus) || 0)).toLocaleString('en-IN')}
                     </div>
 
                     <div className="w-full flex items-end justify-center gap-1 h-full">
