@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
+import { isNonCashAccountReceipt } from '@/features/billing/api/useReceipts'
 import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
 import { computeUpcomingAdvanceSummary } from '@/features/accommodation/utils/seatOccupancy'
 import { filterIncomesForManager } from '@/utils/managerScoping'
+import { computeDashboardCashCollections } from '../utils/cashCollections'
 
 // ==============================================================================
 // Types & Interfaces
@@ -23,6 +25,7 @@ export interface ExecutiveKPIs {
   // 2. Financial Health (Current Month or Selected Month)
   total_billed_month: number
   total_collected_month: number
+  security_deposits_month?: number
   collection_rate: number // %
   total_outstanding_dues: number
   month_dues?: number
@@ -333,7 +336,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           rpcPromise,
           supabase.from('seats').select('id, status, room:rooms(flat_id)'),
           supabase.from('boarder_charges').select('amount, paid_amount, status, due_date, billing_month, boarder_id, charge_type').neq('status', 'VOID'),
-          supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id, payment_method, transaction_reference, remarks').eq('is_void', false),
+          supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id, payment_method, transaction_reference, remarks, receipt_items(id, head_code, head_name, description, amount)').eq('is_void', false),
           supabase.from('expenses').select('id, amount, approval_status, expense_date, paid_by, flat_id, building_id, source_account_id, expense_voucher_no, description').eq('approval_status', 'APPROVED'),
           supabase.from('incomes').select('id, amount, income_date, destination_account_id, flat_id, building_id, received_by'),
           supabase
@@ -373,23 +376,20 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         )
         // Raw cash-ledger streams (unfiltered by flat/collector) so manager cash drawer balances
         // stay 100% identical between Super Admin and Manager views.
-        const cashLedgerReceipts = [...(receiptsRes.data || [])]
-        let allReceipts = cashLedgerReceipts.filter((r: any) => {
-          const remarks = String(r?.remarks || '')
-          const ref = String(r?.transaction_reference || '')
-          const method = String(r?.payment_method || '')
-          return (
-            method !== 'ADJUSTMENT' &&
-            !remarks.includes('[SECURITY_DEPOSIT]') &&
-            !ref.includes('[SECURITY_DEPOSIT]') &&
-            !remarks.includes('[OPENING_DEPOSIT]') &&
-            !ref.includes('[OPENING_DEPOSIT]') &&
-            !remarks.includes('[OFFLINE_DEPOSIT]') &&
-            !ref.includes('[OFFLINE_DEPOSIT]') &&
-            !remarks.includes('[DEPOSIT_ADJUSTMENT]') &&
-            !ref.includes('[DEPOSIT_ADJUSTMENT]')
-          )
-        })
+        let rawReceiptsData: any[] = receiptsRes.data || []
+        if (receiptsRes.error && String(receiptsRes.error.message || '').toLowerCase().includes('receipt_items')) {
+          const fallbackReceiptsRes = await supabase
+            .from('receipts')
+            .select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id, payment_method, transaction_reference, remarks')
+            .eq('is_void', false)
+          if (!fallbackReceiptsRes.error) {
+            rawReceiptsData = fallbackReceiptsRes.data || []
+          }
+        }
+        const cashLedgerReceipts = [...rawReceiptsData]
+        // Include genuine cash/bank/MFS receipts (regular bills + cash security deposits),
+        // strictly excluding non-cash deposit adjustments & opening/offline deposit migrations.
+        let allReceipts = cashLedgerReceipts.filter((r: any) => !r.is_void && !isNonCashAccountReceipt(r))
         let allExpenses = (expensesRes.data || []) as any[]
         let allIncomes = incomesRes.data || []
         const cashLedgerIncomes = [...allIncomes]
@@ -469,36 +469,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             return fId && assignedFlats.includes(fId)
           })
 
-          // 4. Filter charges strictly to scoped boarders
-          allCharges = allCharges.filter((c: any) => scopedBoarderIds.has(c.boarder_id))
-
-          // 5. Cross-Manager Collection Isolation:
-          // A manager only sees receipts they collected themselves or for boarders in their assigned flats
-          allReceipts = allReceipts.filter((r: any) => {
-            const collectorId = r.received_by || r.collected_by
-            if (profile?.id && collectorId === profile.id) return true
-            if (r.boarder_id && scopedBoarderIds.has(r.boarder_id)) return true
-            return false
-          })
-
-          // 6. Cross-Manager Expense Isolation:
-          // A manager only sees expenses they paid/recorded or expenses strictly for their flats/buildings
-          allExpenses = allExpenses.filter((e: any) => {
-            if (profile?.id && e.paid_by === profile.id) return true
-            if (e.flat_id && assignedFlats.includes(e.flat_id)) return true
-            if (e.building_id && assignedBuildings.includes(e.building_id)) return true
-            return false
-          })
-
-          // 7. Filter meals strictly to scoped boarders
-          mealsToday = mealsToday.filter((m: any) => scopedBoarderIds.has(m.boarder_id))
-          mealsTomorrow = mealsTomorrow.filter((m: any) => scopedBoarderIds.has(m.boarder_id))
-          allGuestBookings = allGuestBookings.filter((gb: any) =>
-            (gb.flat_id && assignedFlats.includes(gb.flat_id)) ||
-            (gb.boarder_id && scopedBoarderIds.has(gb.boarder_id))
-          )
-
-          // 8. Financial Account Isolation:
+          // 4. Financial Account Isolation:
           // Manager only sees their own assigned cash drawer balance!
           managerAccounts = managerAccounts.filter((a: any) => {
             if (profile?.id && a.assigned_manager_id === profile.id) return true
@@ -510,6 +481,37 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             }
             return a.account_number === 'MGR-CASH-01'
           })
+          const managerAccountIds = new Set(managerAccounts.map((a: any) => a.id))
+
+          // 5. Filter charges strictly to scoped boarders
+          allCharges = allCharges.filter((c: any) => scopedBoarderIds.has(c.boarder_id))
+
+          // 6. Cross-Manager Collection Isolation:
+          // A manager sees receipts they collected, deposited into their drawer, or for their assigned flats' boarders
+          allReceipts = allReceipts.filter((r: any) => {
+            const collectorId = r.received_by || r.collected_by
+            if (profile?.id && collectorId === profile.id) return true
+            if (r.destination_account_id && managerAccountIds.has(r.destination_account_id)) return true
+            if (r.boarder_id && scopedBoarderIds.has(r.boarder_id)) return true
+            return false
+          })
+
+          // 7. Cross-Manager Expense Isolation:
+          // A manager only sees expenses they paid/recorded or expenses strictly for their flats/buildings
+          allExpenses = allExpenses.filter((e: any) => {
+            if (profile?.id && e.paid_by === profile.id) return true
+            if (e.flat_id && assignedFlats.includes(e.flat_id)) return true
+            if (e.building_id && assignedBuildings.includes(e.building_id)) return true
+            return false
+          })
+
+          // 8. Filter meals strictly to scoped boarders
+          mealsToday = mealsToday.filter((m: any) => scopedBoarderIds.has(m.boarder_id))
+          mealsTomorrow = mealsTomorrow.filter((m: any) => scopedBoarderIds.has(m.boarder_id))
+          allGuestBookings = allGuestBookings.filter((gb: any) =>
+            (gb.flat_id && assignedFlats.includes(gb.flat_id)) ||
+            (gb.boarder_id && scopedBoarderIds.has(gb.boarder_id))
+          )
 
           // 9. Cross-Manager Income Isolation:
           // Manager only sees non-rent incomes received by them, into their drawer, or for their flats/buildings
@@ -519,7 +521,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             assignedFlats,
             assignedBuildings,
             true,
-            managerAccounts.map((a: any) => a.id)
+            Array.from(managerAccountIds)
           )
         }
 
@@ -597,10 +599,10 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           ? allIncomes.filter((i: any) => i.income_date && String(i.income_date).startsWith(targetMonth))
           : allIncomes
 
-        const totalBilledDirect = filteredCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
-        const totalCollectedCharges = filteredCharges.reduce((sum, c) => sum + (Number(c.paid_amount) || 0), 0)
-        const totalReceipts = filteredReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
-        const totalCollectedDirect = Math.max(totalReceipts, totalCollectedCharges)
+        const cashCollections = computeDashboardCashCollections({
+          receipts: filteredReceipts,
+          charges: filteredCharges,
+        })
 
         const openChargesMonthDues = filteredCharges
           .filter((c: any) => c.status !== 'PAID')
@@ -618,14 +620,18 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             0
           )
 
+        const hasV2Rpc = rpcKpis?.security_deposits_month !== undefined
         const rawBilled =
-          rpcKpis?.total_billed_month !== undefined
+          hasV2Rpc && rpcKpis?.total_billed_month !== undefined
             ? Number(rpcKpis.total_billed_month)
-            : totalBilledDirect
+            : cashCollections.totalChargesBilled
         const totalCollected =
-          rpcKpis?.total_collected_month !== undefined
+          hasV2Rpc && rpcKpis?.total_collected_month !== undefined
             ? Number(rpcKpis.total_collected_month)
-            : totalCollectedDirect
+            : cashCollections.regularCashCollected
+        const securityDepositsMonth = hasV2Rpc
+          ? Number(rpcKpis.security_deposits_month) || 0
+          : cashCollections.cashSecurityDeposits
         const totalDues =
           rpcKpis?.total_outstanding_dues !== undefined
             ? Number(rpcKpis.total_outstanding_dues)
@@ -640,13 +646,16 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         // fallback to collected + dues so collection rate doesn't divide by zero.
         const totalBilled = rawBilled > 0 ? rawBilled : (totalCollected + activeMonthDues)
 
-        // Collection rate is always logically capped between 0% and 100%
+        // Collection rate reflects settled regular bills (incl. deposit-adjusted bills via totalChargesSettled)
+        const settledForRate = Math.max(totalCollected, cashCollections.totalChargesSettled)
         const collectionRate =
-          totalBilled > 0
-            ? Math.min(100, Math.max(0, Math.round((totalCollected / totalBilled) * 1000) / 10))
-            : totalCollected > 0
-              ? 100
-              : 0
+          hasV2Rpc && rpcKpis?.collection_rate !== undefined
+            ? Math.min(100, Math.max(0, Number(rpcKpis.collection_rate) || 0))
+            : totalBilled > 0
+              ? Math.min(100, Math.max(0, Math.round((settledForRate / totalBilled) * 1000) / 10))
+              : totalCollected > 0
+                ? 100
+                : 0
 
         const totalExpenses =
           rpcKpis?.operating_expenses_month !== undefined
@@ -879,22 +888,24 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           const mKey = `${y}-${m}`
           const mLabel = `${monthsBn[d.getMonth()]} ${y}`
 
-          const mReceipts = allReceipts
-            .filter((r: any) => {
-              if (!r.receipt_date) return false
-              const rd = new Date(r.receipt_date)
-              const rUtc = rd.getTime() + rd.getTimezoneOffset() * 60000
-              const rDhaka = new Date(rUtc + 3600000 * 6)
-              const ym = `${rDhaka.getFullYear()}-${String(rDhaka.getMonth() + 1).padStart(2, '0')}`
-              return ym === mKey || String(r.receipt_date).startsWith(mKey)
-            })
-            .reduce((sum: number, r: any) => sum + (Number(r.amount) || 0), 0)
+          const mReceiptsList = allReceipts.filter((r: any) => {
+            if (!r.receipt_date) return false
+            const rd = new Date(r.receipt_date)
+            const rUtc = rd.getTime() + rd.getTimezoneOffset() * 60000
+            const rDhaka = new Date(rUtc + 3600000 * 6)
+            const ym = `${rDhaka.getFullYear()}-${String(rDhaka.getMonth() + 1).padStart(2, '0')}`
+            return ym === mKey || String(r.receipt_date).startsWith(mKey)
+          })
 
-          const mChargesPaid = allCharges
-            .filter((c: any) => c.billing_month && String(c.billing_month).startsWith(mKey))
-            .reduce((sum: number, c: any) => sum + (Number(c.paid_amount) || 0), 0)
+          const mIncomes = allIncomes
+            .filter((inc: any) => inc.income_date && String(inc.income_date).startsWith(mKey))
+            .reduce((sum: number, inc: any) => sum + (Number(inc.amount) || 0), 0)
 
-          const mRev = Math.max(mReceipts, mChargesPaid)
+          const mCash = computeDashboardCashCollections({
+            receipts: mReceiptsList,
+            charges: [],
+          })
+          const mRev = mCash.regularCashCollected + mCash.cashSecurityDeposits + mIncomes
 
           const mExp = allExpenses
             .filter((e: any) => e.expense_date && String(e.expense_date).startsWith(mKey))
@@ -959,6 +970,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             occupancy_rate: Math.round(occupancyRate * 10) / 10,
             total_billed_month: totalBilled,
             total_collected_month: totalCollected,
+            security_deposits_month: securityDepositsMonth,
             collection_rate: collectionRate,
             total_outstanding_dues: totalDues,
             month_dues: activeMonthDues,
@@ -971,7 +983,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
                 ? `${managerAccounts.length} জন ম্যানেজারের ক্যাশ ড্রয়ার`
                 : (managerAccounts[0]?.account_name || 'ম্যানেজার ক্যাশ ড্রয়ার'),
             manager_cash_breakdown: managerCashBreakdown,
-            net_operating_income: totalCollected + totalIncomes - totalExpenses,
+            net_operating_income: totalCollected + securityDepositsMonth + totalIncomes - totalExpenses,
             active_meals_today: countToday,
             active_meals_tomorrow: countTomorrow,
             meal_attendance_rate: mealAttendanceRate,
@@ -995,6 +1007,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             occupancy_rate: 0,
             total_billed_month: 0,
             total_collected_month: 0,
+            security_deposits_month: 0,
             collection_rate: 0,
             total_outstanding_dues: 0,
             operating_expenses_month: 0,

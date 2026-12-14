@@ -706,13 +706,21 @@ export const OwnerDashboardPage: React.FC = () => {
               </div>
 
               <div className="text-2xl sm:text-3xl font-extrabold font-mono text-emerald-300 mt-1.5">
-                ৳{((Number(kpis.total_collected_month) || 0) + (Number(kpis.non_rent_incomes_month) || 0)).toLocaleString('en-IN')}
+                ৳{((Number(kpis.total_collected_month) || 0) + (Number(kpis.security_deposits_month) || 0) + (Number(kpis.non_rent_incomes_month) || 0)).toLocaleString('en-IN')}
               </div>
 
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
                 <span className="text-slate-400">
                   ভাড়া ও বিল: <strong className="text-emerald-300 font-mono">৳{(Number(kpis.total_collected_month) || 0).toLocaleString('en-IN')}</strong>
                 </span>
+                {(Number(kpis.security_deposits_month) || 0) > 0 && (
+                  <>
+                    <span className="text-slate-600">•</span>
+                    <span className="text-slate-400">
+                      নগদ জামানত: <strong className="text-amber-300 font-mono">+৳{(Number(kpis.security_deposits_month) || 0).toLocaleString('en-IN')}</strong>
+                    </span>
+                  </>
+                )}
                 {(Number(kpis.non_rent_incomes_month) || 0) > 0 && (
                   <>
                     <span className="text-slate-600">•</span>
@@ -801,11 +809,21 @@ export const OwnerDashboardPage: React.FC = () => {
                   খরচ: ৳{kpis.operating_expenses_month.toLocaleString('en-IN')}
                 </p>
 
-                <div className="mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px]">
-                  <span className="text-slate-400">অন্যান্য আয়:</span>
-                  <span className="text-teal-400 font-bold font-mono">
-                    +৳{kpis.non_rent_incomes_month.toLocaleString('en-IN')}
-                  </span>
+                <div className="mt-2.5 pt-2 border-t border-slate-800 space-y-1 text-[10px]">
+                  {(Number(kpis.security_deposits_month) || 0) > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">নগদ জামানত:</span>
+                      <span className="text-amber-300 font-bold font-mono">
+                        +৳{(Number(kpis.security_deposits_month) || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">অন্যান্য আয়:</span>
+                    <span className="text-teal-400 font-bold font-mono">
+                      +৳{kpis.non_rent_incomes_month.toLocaleString('en-IN')}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
