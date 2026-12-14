@@ -599,73 +599,76 @@ export const OwnerDashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {/* Card 1: 🏢 Occupancy Rate */}
-            <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/70 border border-indigo-500/30 backdrop-blur-sm relative overflow-hidden group">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <Building2 className="w-4 h-4 text-indigo-400" />
-                  অকুপেন্সি রেট
-                </span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
-                  {kpis.occupancy_rate}%
-                </span>
-              </div>
+            <div className="p-4 sm:p-5 rounded-3xl bg-slate-900/70 border border-indigo-500/30 backdrop-blur-sm relative overflow-hidden group flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-indigo-400" />
+                    অকুপেন্সি রেট
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                    {kpis.occupancy_rate}%
+                  </span>
+                </div>
 
-              {/* Live Indicator Pill */}
-              <div className="mt-1 flex items-center gap-1.5 text-[10px] text-indigo-400/90 font-medium">
-                <span className="text-slate-400">স্ট্যাটাস:</span>
-                <span className="px-1.5 py-0.5 rounded bg-indigo-950/80 border border-indigo-800/50 text-indigo-300 text-[9px] font-bold">
-                  লাইভ আসন
-                </span>
-              </div>
+                {/* Live Indicator Pill */}
+                <div className="mt-1 flex items-center gap-1.5 text-[10px] text-indigo-400/90 font-medium">
+                  <span className="text-slate-400">স্ট্যাটাস:</span>
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-950/80 border border-indigo-800/50 text-indigo-300 text-[9px] font-bold">
+                    লাইভ আসন
+                  </span>
+                </div>
 
-              <div className="text-2xl sm:text-3xl font-extrabold font-mono text-white mt-1.5">
-                {kpis.occupied_seats} <span className="text-xs font-normal text-slate-400">/ {kpis.total_seats} সিট</span>
-              </div>
+                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-white mt-1.5">
+                  {kpis.occupied_seats} <span className="text-xs font-normal text-slate-400">/ {kpis.total_seats} সিট</span>
+                </div>
 
-              {/* Progress bar */}
-              <div className="w-full mt-3 bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-gradient-to-r from-indigo-500 to-teal-400 h-full rounded-full transition-all duration-1000"
-                  style={{ width: `${kpis.occupancy_rate}%` }}
-                />
-              </div>
+                {/* Progress bar */}
+                <div className="w-full mt-3 bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className="bg-gradient-to-r from-indigo-500 to-teal-400 h-full rounded-full transition-all duration-1000"
+                    style={{ width: `${kpis.occupancy_rate}%` }}
+                  />
+                </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800/60">
-                <span className="text-emerald-400 font-semibold">{kpis.vacant_seats}টি সিট খালি</span>
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-400 mt-2.5 pt-2 border-t border-slate-800/60">
+                  <span className="text-emerald-400 font-semibold">{kpis.vacant_seats}টি সিট খালি</span>
 
-                {/* Upcoming Vacant Badge & Drill-down Link */}
-                <Link
-                  to="/accommodation?status=NOTICE"
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[10px] transition-colors group/link"
-                  title={`আসন্ন খালি ${kpis.upcoming_vacant_seats || 0}টি সিটের মধ্যে ${kpis.upcoming_vacant_booked_seats || 0}টি অগ্রিম বরাদ্দ হয়েছে এবং ${Math.max(0, (kpis.upcoming_vacant_seats || 0) - (kpis.upcoming_vacant_booked_seats || 0))}টি এখনো ফাঁকা আছে`}
-                >
-                  <Clock className="w-3 h-3 text-amber-400" />
-                  <span>{kpis.upcoming_vacant_seats || 0}টি আসন্ন খালি</span>
-                  {(kpis.upcoming_vacant_seats || 0) > 0 && (
+                  {Boolean(kpis.staff_seats && kpis.staff_seats > 0) && (
                     <span
-                      className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${
-                        (kpis.upcoming_vacant_booked_seats || 0) > 0
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                          : 'bg-slate-800/80 text-slate-300 border-slate-700'
-                      }`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 font-semibold text-[10px]"
+                      title="হোস্টেল কর্মচারীদের ফ্রি আবাসন আসন"
                     >
-                      {kpis.upcoming_vacant_booked_seats || 0} অগ্রিম
+                      🛠️ {kpis.staff_seats}টি স্টাফ
                     </span>
                   )}
-                  <ArrowRight className="w-2.5 h-2.5 text-amber-400/80 group-hover/link:translate-x-0.5 transition-transform" />
-                </Link>
 
-                {Boolean(kpis.staff_seats && kpis.staff_seats > 0) && (
-                  <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-300 font-semibold text-[10px]"
-                    title="হোস্টেল কর্মচারীদের ফ্রি আবাসন আসন"
-                  >
-                    🛠️ {kpis.staff_seats}টি স্টাফ
-                  </span>
-                )}
-
-                <span>{kpis.maintenance_seats}টি মেরামত</span>
+                  <span>{kpis.maintenance_seats}টি মেরামত</span>
+                </div>
               </div>
+
+              {/* Bottom Dedicated Row: Upcoming Vacant & Advance Booked */}
+              <Link
+                to="/accommodation?status=NOTICE"
+                className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 group/link rounded-xl p-2 bg-slate-950/50 hover:bg-slate-950/80 border border-slate-800/80 hover:border-amber-500/40 transition-all"
+                title={`আসন্ন খালি ${kpis.upcoming_vacant_seats || 0}টি সিটের মধ্যে ${kpis.upcoming_vacant_booked_seats || 0}টি অগ্রিম বরাদ্দ হয়েছে এবং ${Math.max(0, (kpis.upcoming_vacant_seats || 0) - (kpis.upcoming_vacant_booked_seats || 0))}টি এখনো ফাঁকা আছে`}
+              >
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold text-xs">
+                  <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{kpis.upcoming_vacant_seats || 0}টি আসন্ন খালি</span>
+                </span>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold text-xs ${
+                    (kpis.upcoming_vacant_booked_seats || 0) > 0
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                      : 'bg-slate-800/80 text-slate-300 border-slate-700'
+                  }`}
+                >
+                  <span>{kpis.upcoming_vacant_booked_seats || 0}টি অগ্রিম বরাদ্দ</span>
+                  <ArrowRight className="w-3.5 h-3.5 opacity-80 group-hover/link:translate-x-0.5 transition-transform" />
+                </span>
+              </Link>
             </div>
 
             {/* Card 2: 💰 Financial Health (Revenue & Dues) */}
