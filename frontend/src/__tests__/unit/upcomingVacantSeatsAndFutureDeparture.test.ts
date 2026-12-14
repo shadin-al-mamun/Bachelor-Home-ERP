@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { resolveBoarderActiveAllocation } from '../../features/boarders/api/useBoarders'
 import { enrichSeatAllocations } from '../../features/accommodation/api/useAccommodation'
+import { computeUpcomingAdvanceSummary } from '../../features/accommodation/utils/seatOccupancy'
 
 describe('Future Departure & Upcoming Vacant Seat (আসন্ন খালি সিট) Tests', () => {
   const TODAY = '2026-11-22'
@@ -344,5 +345,61 @@ describe('Future Departure & Upcoming Vacant Seat (আসন্ন খালি 
     expect(resolved?.id).toBe('alloc-hashem-advance')
     expect(resolved?.is_upcoming).toBe(true)
     expect(resolved?.seat?.room?.flat?.name).toBe('ফ্ল্যাট ২০৬ (Flat-206)')
+  })
+
+  it('10. computeUpcomingAdvanceSummary counts notice seats and how many already have advance bookings', () => {
+    const TODAY_STR = '2026-12-14'
+    const visibleSeatIds = ['seat-1', 'seat-2', 'seat-3', 'seat-4']
+    const allocations = [
+      // seat-1: notice seat + advance booked
+      {
+        seat_id: 'seat-1',
+        status: 'ACTIVE',
+        start_date: '2026-10-01',
+        end_date: '2026-12-31',
+        cancellation_reason: 'নোটিশ',
+        boarder: { status: 'ACTIVE', leaving_date: '2026-12-31' },
+      },
+      {
+        seat_id: 'seat-1',
+        status: 'ACTIVE',
+        start_date: '2027-01-01',
+        end_date: null,
+        boarder: { status: 'ACTIVE', leaving_date: null },
+      },
+      // seat-2: notice seat, NO advance booking yet (only a cancelled booking which must be ignored)
+      {
+        seat_id: 'seat-2',
+        status: 'ACTIVE',
+        start_date: '2026-10-01',
+        end_date: '2026-12-31',
+        cancellation_reason: 'নোটিশ',
+        boarder: { status: 'ACTIVE', leaving_date: '2026-12-31' },
+      },
+      {
+        seat_id: 'seat-2',
+        status: 'CANCELLED',
+        start_date: '2027-01-01',
+        end_date: null,
+        boarder: { status: 'ACTIVE', leaving_date: null },
+      },
+      // seat-3: already vacant seat with advance booking (NOT a notice seat)
+      {
+        seat_id: 'seat-3',
+        status: 'ACTIVE',
+        start_date: '2027-01-01',
+        end_date: null,
+        boarder: { status: 'ACTIVE', leaving_date: null },
+      },
+    ]
+
+    const summary = computeUpcomingAdvanceSummary(allocations, visibleSeatIds, TODAY_STR)
+    expect(summary.upcomingVacantCount).toBe(2)
+    expect(summary.upcomingAdvanceBookedCount).toBe(1)
+    expect(summary.upcomingUnbookedCount).toBe(1)
+    expect(summary.noticeSeatIds.has('seat-1')).toBe(true)
+    expect(summary.noticeSeatIds.has('seat-2')).toBe(true)
+    expect(summary.futureBookedSeatIds.has('seat-1')).toBe(true)
+    expect(summary.futureBookedSeatIds.has('seat-3')).toBe(true)
   })
 })

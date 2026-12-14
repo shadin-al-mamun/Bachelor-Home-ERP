@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
+import { computeUpcomingAdvanceSummary } from '@/features/accommodation/utils/seatOccupancy'
 
 // ==============================================================================
 // Types & Interfaces
@@ -14,6 +15,7 @@ export interface ExecutiveKPIs {
   vacant_seats: number
   maintenance_seats: number
   upcoming_vacant_seats?: number
+  upcoming_vacant_booked_seats?: number
   staff_seats?: number
   occupancy_rate: number // %
 
@@ -508,25 +510,17 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           })
         }
 
-        // Identify all seats with departure notice (upcoming vacant seats):
-        // Boarders who have given notice to vacate in future (>= todayStr) are actively staying today and paying rent!
-        const noticeSeatIds = new Set<string>()
-        rawAllocations.forEach((a: any) => {
-          const seatId = a.seat?.id || a.seat_id
-          if (!seatId) return
-          const isCurrentResident =
-            (!a.start_date || a.start_date <= todayStr) &&
-            (!a.end_date || a.end_date >= todayStr) &&
-            (a.boarder?.status === 'ACTIVE' || (a.boarder?.leaving_date && a.boarder.leaving_date >= todayStr))
-          const hasNotice = Boolean(
-            (a.end_date && a.end_date >= todayStr) ||
-            (a.boarder?.leaving_date && a.boarder.leaving_date >= todayStr) ||
-            a.cancellation_reason
-          )
-          if (isCurrentResident && hasNotice) {
-            noticeSeatIds.add(seatId)
-          }
-        })
+        // Identify all seats with departure notice (upcoming vacant seats) and how many of them
+        // already have a future advance allocation (start_date > todayStr).
+        const {
+          noticeSeatIds,
+          upcomingVacantCount,
+          upcomingAdvanceBookedCount,
+        } = computeUpcomingAdvanceSummary(
+          rawAllocations,
+          seats.map((s: any) => s.id),
+          todayStr
+        )
 
         // Identify staff occupied seats (free staff accommodation)
         const staffSeatIds = new Set<string>()
@@ -547,8 +541,8 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         const staffSeatsCount = staffSeatIds.size
 
         const upcomingVacantSeats = isManager
-          ? seats.filter((s: any) => noticeSeatIds.has(s.id)).length
-          : (Number(rpcKpis?.upcoming_vacant_seats) || noticeSeatIds.size)
+          ? upcomingVacantCount
+          : (Number(rpcKpis?.upcoming_vacant_seats) || upcomingVacantCount)
 
         const totalSeats = isManager ? seats.length : (Number(rpcKpis?.total_seats) || seats.length)
         const occupiedSeats = isManager
@@ -947,6 +941,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             vacant_seats: vacantSeats,
             maintenance_seats: maintenanceSeats,
             upcoming_vacant_seats: upcomingVacantSeats,
+            upcoming_vacant_booked_seats: upcomingAdvanceBookedCount,
             staff_seats: staffSeatsCount,
             occupancy_rate: Math.round(occupancyRate * 10) / 10,
             total_billed_month: totalBilled,

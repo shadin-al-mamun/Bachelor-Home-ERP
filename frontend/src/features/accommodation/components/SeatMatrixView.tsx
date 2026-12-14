@@ -218,10 +218,16 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
     return list
   }, [activeFlatInfo, searchQuery, statusFilter])
 
-  // All notice seats across the hostel
+  // All notice seats across the hostel & advance booking count
   const allNoticeSeats = useMemo(() => {
     return seats.filter((s: any) => s.has_notice_to_vacate)
   }, [seats])
+
+  const noticeBookedCount = useMemo(() => {
+    return allNoticeSeats.filter((s: any) =>
+      Boolean(s.has_upcoming_allocation && s.upcoming_occupant_name)
+    ).length
+  }, [allNoticeSeats])
 
   // Overall hostel stats
   const overallStats = useMemo(() => {
@@ -232,8 +238,9 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
       occupied: seats.filter((s) => s.status === 'OCCUPIED').length,
       maintenance: seats.filter((s) => s.status === 'MAINTENANCE').length,
       notice: seats.filter((s: any) => s.has_notice_to_vacate).length,
+      noticeBooked: noticeBookedCount,
     }
-  }, [flats, seats])
+  }, [flats, seats, noticeBookedCount])
 
   const handleQuickStatusChange = (seatId: string, currentStatus: SeatStatus) => {
     const nextStatus: SeatStatus =
@@ -574,7 +581,14 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
                 <Clock className="w-3 h-3" />
                 আসন্ন খালি (Notice)
               </span>
-              <span className="text-lg font-bold text-amber-300 tracking-tight">{overallStats.notice}টি</span>
+              <div className="flex items-baseline gap-1.5 flex-wrap">
+                <span className="text-lg font-bold text-amber-300 tracking-tight">{overallStats.notice}টি</span>
+                {overallStats.notice > 0 && (
+                  <span className="text-[10px] font-semibold text-emerald-300">
+                    ({overallStats.noticeBooked}টি অগ্রিম বরাদ্দ)
+                  </span>
+                )}
+              </div>
             </button>
           </div>
 
@@ -1152,10 +1166,13 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
                     <Clock className="w-5 h-5 text-amber-400" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-base text-white flex items-center gap-2">
+                    <h3 className="font-bold text-base text-white flex flex-wrap items-center gap-2">
                       <span>আসন্ন খালি সিটসমূহ ({allNoticeSeats.length}টি সিট)</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        {noticeBookedCount}টি অগ্রিম বরাদ্দ হয়েছে
+                      </span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                        সক্রিয় প্রস্থান নোটিশ
+                        {Math.max(0, allNoticeSeats.length - noticeBookedCount)}টি বরাদ্দ বাকি
                       </span>
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -1182,11 +1199,16 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
                   {allNoticeSeats.map((seat: any) => {
                     const flatObj = flats.find((f) => f.id === getSeatFlatId(seat))
+                    const isNoticeBooked = Boolean(seat.has_upcoming_allocation && seat.upcoming_occupant_name)
                     return (
                       <Card
                         key={seat.id}
                         variant="glass"
-                        className="p-4 space-y-3 border-amber-500/40 bg-slate-900/90 hover:border-amber-500/70 transition-all shadow-md"
+                        className={`p-4 space-y-3 bg-slate-900/90 transition-all shadow-md ${
+                          isNoticeBooked
+                            ? 'border-emerald-500/40 hover:border-emerald-500/70'
+                            : 'border-amber-500/40 hover:border-amber-500/70'
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -1197,10 +1219,21 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
                               {seat.seat_code} <span className="text-xs font-normal text-slate-400">({seat.seat_name})</span>
                             </span>
                           </div>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 whitespace-nowrap">
-                            <Clock className="w-3 h-3 text-amber-400" />
-                            {formatDateBn(seat.vacate_date)} প্রস্থান
-                          </span>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 whitespace-nowrap">
+                              <Clock className="w-3 h-3 text-amber-400" />
+                              {formatDateBn(seat.vacate_date)} প্রস্থান
+                            </span>
+                            {isNoticeBooked ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+                                অগ্রিম বরাদ্দকৃত
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap">
+                                অগ্রিম বরাদ্দ বাকি
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5 text-xs">
@@ -1218,6 +1251,15 @@ export const SeatMatrixView: React.FC<SeatMatrixViewProps> = ({ onAllocateSeat }
                             <span className="text-slate-400">পরবর্তী বরাদ্দযোগ্য:</span>
                             <span className="text-emerald-400 font-semibold">{formatDateBn(seat.vacant_from_date || seat.vacate_date)} থেকে</span>
                           </div>
+                          {isNoticeBooked && (
+                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
+                              <span className="text-emerald-300 font-semibold">অগ্রিম বরাদ্দ:</span>
+                              <span className="text-emerald-200 font-bold text-right">
+                                {seat.upcoming_occupant_name}
+                                {seat.upcoming_start_date ? ` (${formatDateBn(seat.upcoming_start_date)} থেকে)` : ''}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between text-[11px]">
                             <span className="text-slate-400">মাসিক ভাড়া:</span>
                             <span className="text-emerald-300 font-bold">{formatBDT(seat.occupant_rent || seat.default_rent)}</span>
