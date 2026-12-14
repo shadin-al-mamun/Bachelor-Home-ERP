@@ -1,10 +1,11 @@
 /**
  * Bachelor Home ERP — Print Stylesheet
- * Optimized for A4 / Letter Paper Reports & Invoices
+ * Optimized for crisp white-paper A4 / Letter printing across dark-theme reports,
+ * vouchers, receipts, and custom sheets.
  */
 
 @media print {
-  /* Hide navigation, toolbars, buttons, modals, and interactives */
+  /* Hide navigation, toolbars, buttons, overlays, and interactive controls */
   .no-print,
   header,
   aside,
@@ -12,6 +13,7 @@
   button,
   input,
   select,
+  textarea,
   .sidebar,
   .filter-toolbar,
   .export-actions,
@@ -21,9 +23,21 @@
     display: none !important;
   }
 
-  /* Reset body & background */
-  html, body {
+  /* When printing from a modal/dialog (e.g. Receipt Voucher or Sheet Modal),
+     hide the background application root so only the active dialog prints. */
+  body:has([role="dialog"]) #root {
+    display: none !important;
+  }
+
+  /* Force light color scheme & clean white paper on root containers */
+  :root,
+  html,
+  html.dark,
+  body,
+  #root {
+    color-scheme: light !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
     color: #0f172a !important;
     font-family: "Hind Siliguri", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
     font-size: 10pt !important;
@@ -31,6 +45,94 @@
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    min-height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Strip dark-theme slate/gray/accent backgrounds so pages & tables print on white paper */
+  [class*="bg-slate-9"],
+  [class*="bg-slate-8"],
+  [class*="bg-gray-9"],
+  [class*="bg-gray-8"],
+  [class*="bg-zinc-9"],
+  [class*="bg-neutral-9"],
+  [class*="bg-indigo-9"],
+  [class*="bg-emerald-9"],
+  [class*="bg-rose-9"],
+  [class*="bg-amber-9"],
+  [class*="bg-cyan-9"],
+  [class*="bg-teal-9"],
+  .glass,
+  .glass-card,
+  .glass-panel {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+  }
+
+  /* Ensure light-colored dark-theme typography becomes dark readable ink on white paper */
+  [class*="text-white"],
+  [class*="text-slate-50"],
+  [class*="text-slate-1"],
+  [class*="text-slate-2"],
+  [class*="text-slate-3"],
+  [class*="text-slate-4"],
+  [class*="text-indigo-2"],
+  [class*="text-indigo-3"],
+  [class*="text-indigo-4"],
+  [class*="text-emerald-2"],
+  [class*="text-emerald-3"],
+  [class*="text-emerald-4"],
+  [class*="text-teal-2"],
+  [class*="text-teal-3"],
+  [class*="text-teal-4"],
+  [class*="text-rose-2"],
+  [class*="text-rose-3"],
+  [class*="text-rose-4"],
+  [class*="text-amber-2"],
+  [class*="text-amber-3"],
+  [class*="text-amber-4"],
+  [class*="text-cyan-2"],
+  [class*="text-cyan-3"],
+  [class*="text-cyan-4"] {
+    color: #0f172a !important;
+  }
+
+  /* Soften dark borders to crisp print-friendly slate borders */
+  [class*="border-slate-8"],
+  [class*="border-slate-7"],
+  [class*="border-slate-6"],
+  [class*="border-emerald-8"],
+  [class*="border-rose-8"],
+  [class*="border-indigo-8"],
+  [class*="divide-slate-8"] > * {
+    border-color: #cbd5e1 !important;
+  }
+
+  /* Normalize open Radix Dialog modals for unclipped multi-page printing */
+  [role="dialog"] {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  [role="dialog"] > div {
+    overflow: visible !important;
+    max-height: none !important;
   }
 
   /* Main report container resets */
@@ -43,27 +145,22 @@
     background: #ffffff !important;
     border: none !important;
     box-shadow: none !important;
+    overflow: visible !important;
   }
 
-  /* Card and panel resets */
-  .glass,
-  .glass-card,
-  .glass-panel {
-    background: transparent !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    border: none !important;
-    box-shadow: none !important;
-    padding: 0 !important;
+  .overflow-x-auto {
+    overflow: visible !important;
   }
 
-  /* Table layout and borders */
-  table {
+  /* Generic table layout and white-paper borders (preserving custom sheet styles) */
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table),
+  #printable-receipt-card table {
     width: 100% !important;
     border-collapse: collapse !important;
-    margin-top: 10px !important;
+    margin-top: 8px !important;
     margin-bottom: 10px !important;
     page-break-inside: auto !important;
+    background: #ffffff !important;
   }
 
   thead {
@@ -79,19 +176,47 @@
     page-break-after: auto !important;
   }
 
-  th, td {
-    border: 1px solid #cbd5e1 !important;
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table) th,
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table) td {
+    border: 1px solid #94a3b8 !important;
     padding: 6px 8px !important;
-    text-align: left !important;
     color: #0f172a !important;
     font-size: 9pt !important;
   }
 
-  th {
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table) thead th {
     background-color: #f1f5f9 !important;
+    color: #0f172a !important;
     font-weight: 700 !important;
-    text-transform: uppercase !important;
-    letter-spacing: 0.05em !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table) tbody tr:nth-child(even) td {
+    background-color: #f8fafc !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table) tbody tr:nth-child(odd) td {
+    background-color: #ffffff !important;
+  }
+
+  .report-print-sheet table:not(.monthly-sheet-table):not(.monthly-meal-table) tfoot td {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+    font-weight: 700 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Custom white-paper sheet containers keep exact cell highlights */
+  .monthly-sheet-container,
+  .monthly-meal-container {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .text-right {
@@ -100,12 +225,6 @@
 
   .text-center {
     text-align: center !important;
-  }
-
-  /* Color adjustments */
-  * {
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
   }
 
   /* Badge styling in print */
@@ -129,5 +248,6 @@
     border-bottom: 2px solid #0f172a !important;
     padding-bottom: 8px !important;
     margin-bottom: 14px !important;
+    color: #0f172a !important;
   }
 }

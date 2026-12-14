@@ -379,8 +379,8 @@ export const ChargeBreakdownModal: React.FC<ChargeBreakdownModalProps> = ({
   const typeConfig = getChargeTypeDetails(charge.charge_type)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:static">
-      <div className="relative w-full max-w-3xl rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden my-auto print:border-none print:shadow-none print:bg-white print:text-black">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/80 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:static print:overflow-visible print:block">
+      <div className="relative w-full max-w-3xl rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden my-auto print:border-none print:shadow-none print:bg-white print:text-black print:max-w-full print:overflow-visible">
         {/* Header Bar */}
         <div className="flex items-center justify-between p-5 sm:p-6 border-b border-slate-800 bg-slate-950/40 print:border-b-2 print:border-black">
           <div className="flex items-center gap-3">
@@ -448,7 +448,7 @@ export const ChargeBreakdownModal: React.FC<ChargeBreakdownModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-6 max-h-[70vh] overflow-y-auto print:max-h-none print:overflow-visible">
           {/* ============================================================== */}
           {/* A. UTILITY CHARGE BREAKDOWN                                     */}
           {/* ============================================================== */}

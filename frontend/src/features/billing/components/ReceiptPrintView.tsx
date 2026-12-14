@@ -251,7 +251,7 @@ export const ReceiptPrintView: React.FC<ReceiptPrintViewProps> = ({
         </div>
 
         {/* Modal Action Buttons */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="no-print flex items-center justify-between pt-2">
           <Button variant="ghost" size="sm" onClick={onClose}>
             বন্ধ করুন
           </Button>

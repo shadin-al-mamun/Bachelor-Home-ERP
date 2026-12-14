@@ -11,9 +11,9 @@ export const AppLayout: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex relative overflow-x-hidden">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex relative overflow-x-hidden print:bg-white print:text-slate-900 print:block">
       {/* Background Ambient Glows */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 print:hidden">
         <div className="absolute -top-32 -left-32 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl" />
         <div className="absolute top-1/2 -right-32 w-80 h-80 bg-cyan-600/10 rounded-full blur-3xl" />
       </div>

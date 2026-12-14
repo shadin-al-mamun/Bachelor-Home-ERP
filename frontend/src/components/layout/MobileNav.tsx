@@ -44,7 +44,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenMobileMenu }) => {
   ].filter((item) => !(item.hideOnBoarder && isBoarder))
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-30 h-16 glass border-t border-slate-800/80 lg:hidden px-3 flex items-center justify-around shadow-2xl backdrop-blur-xl">
+    <nav className="no-print fixed bottom-0 left-0 right-0 z-30 h-16 glass border-t border-slate-800/80 lg:hidden px-3 flex items-center justify-around shadow-2xl backdrop-blur-xl">
       {links.map((item) => (
         <NavLink
           key={item.href}

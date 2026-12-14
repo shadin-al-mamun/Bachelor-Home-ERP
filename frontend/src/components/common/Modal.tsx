@@ -38,7 +38,7 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <Dialog.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 transition-opacity" />
+        <Dialog.Overlay className="no-print print:hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 transition-opacity" />
         <Dialog.Content
           className={cn(
             'fixed left-[50%] top-[50%] z-50 flex flex-col w-[95vw] max-h-[88vh] translate-x-[-50%] translate-y-[-50%] p-4 sm:p-6 duration-200',
@@ -49,7 +49,7 @@ export const Modal: React.FC<ModalProps> = ({
           )}
         >
           {/* Modal Header */}
-          <div className="flex items-start justify-between border-b border-slate-800/80 pb-3 shrink-0">
+          <div className="no-print flex items-start justify-between border-b border-slate-800/80 pb-3 shrink-0">
             <div className="space-y-1 pr-4">
               {title && (
                 <Dialog.Title className="text-base sm:text-lg font-semibold text-white tracking-tight">
