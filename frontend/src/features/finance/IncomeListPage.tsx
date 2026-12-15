@@ -22,6 +22,7 @@ import {
 import { useExpenseAccounts, useExpenseFlats } from '@/features/expenses/api/useExpenses'
 import AddIncomeModal from './components/AddIncomeModal'
 import { ManageCategoriesModal } from './components/ManageCategoriesModal'
+import { TablePagination, paginateItems } from '@/components/common/TablePagination'
 
 export const IncomeListPage: React.FC = () => {
   // Filter States
@@ -30,6 +31,8 @@ export const IncomeListPage: React.FC = () => {
   const [accountFilter, setAccountFilter] = useState<string>('ALL')
   const [flatFilter, setFlatFilter] = useState<string>('ALL')
   const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | 'THIS_MONTH'>('THIS_MONTH')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   // Modals & Copy
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
@@ -48,6 +51,11 @@ export const IncomeListPage: React.FC = () => {
   )
 
   const { data: incomes = [], isLoading, refetch, isRefetching } = useIncomes(filters)
+
+  const { paginatedItems: paginatedIncomes, safePage } = useMemo(
+    () => paginateItems(incomes, currentPage, pageSize),
+    [incomes, currentPage, pageSize]
+  )
   const { data: categories = [] } = useIncomeCategories()
   const { data: accounts = [] } = useExpenseAccounts()
   const { data: flats = [] } = useExpenseFlats()
@@ -211,7 +219,10 @@ export const IncomeListPage: React.FC = () => {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value)
+                setCurrentPage(1)
+              }}
               placeholder="ভাউচার নং, বিবরণ বা খাত..."
               className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition-all"
             />
@@ -221,7 +232,10 @@ export const IncomeListPage: React.FC = () => {
           <div className="lg:col-span-3">
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             >
               <option value="ALL">সকল রাজস্ব খাত (All Categories)</option>
@@ -237,7 +251,10 @@ export const IncomeListPage: React.FC = () => {
           <div className="lg:col-span-2">
             <select
               value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
+              onChange={(e) => {
+                setAccountFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             >
               <option value="ALL">সকল একাউন্ট</option>
@@ -253,7 +270,10 @@ export const IncomeListPage: React.FC = () => {
           <div className="lg:col-span-2">
             <select
               value={flatFilter}
-              onChange={(e) => setFlatFilter(e.target.value)}
+              onChange={(e) => {
+                setFlatFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             >
               <option value="ALL">সকল স্থান</option>
@@ -270,7 +290,10 @@ export const IncomeListPage: React.FC = () => {
           <div className="lg:col-span-2">
             <select
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value as any)}
+              onChange={(e) => {
+                setDateFilter(e.target.value as any)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             >
               <option value="THIS_MONTH">চলতি মাস</option>
@@ -301,6 +324,7 @@ export const IncomeListPage: React.FC = () => {
               setAccountFilter('ALL')
               setFlatFilter('ALL')
               setDateFilter('ALL')
+              setCurrentPage(1)
             }}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors"
           >
@@ -323,7 +347,7 @@ export const IncomeListPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-medium">
-                {incomes.map((income) => (
+                {paginatedIncomes.map((income) => (
                   <tr
                     key={income.id}
                     className="hover:bg-slate-800/30 transition-colors group"
@@ -402,6 +426,14 @@ export const IncomeListPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            totalItems={incomes.length}
+            currentPage={safePage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="টি আয় ভাউচার"
+          />
         </div>
       )}
 

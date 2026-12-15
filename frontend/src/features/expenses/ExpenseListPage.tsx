@@ -17,7 +17,10 @@ import {
   Copy,
   FolderPlus,
   Pencil,
+  User,
 } from 'lucide-react'
+import { TablePagination, paginateItems } from '@/components/common/TablePagination'
+import { buildActorFilterOptions, matchesActorFilter } from '@/utils/voucherFilters'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useAccessControlStore } from '@/app/store/useAccessControlStore'
 import {
@@ -66,7 +69,10 @@ export const ExpenseListPage: React.FC = () => {
   const [scopeFilter, setScopeFilter] = useState<ExpenseScope | 'ALL'>('ALL')
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL')
   const [flatFilter, setFlatFilter] = useState<string>('ALL')
+  const [payerFilter, setPayerFilter] = useState<string>('ALL')
   const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | 'THIS_MONTH'>('ALL')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(() => {
@@ -110,12 +116,30 @@ export const ExpenseListPage: React.FC = () => {
   )
 
   const { data: rawExpenses = [], isLoading, refetch, isRefetching } = useExpenses(filters)
-  
-  // Filter by Scope
+
+  const payerOptions = useMemo(
+    () =>
+      buildActorFilterOptions(
+        rawExpenses.map((e) => ({ actorId: e.paid_by, actorName: e.payer_name }))
+      ),
+    [rawExpenses]
+  )
+
+  // Filter by Scope & Payer/Manager (metrics & pagination derive from this filtered set)
   const expenses = useMemo(() => {
-    if (scopeFilter === 'ALL') return rawExpenses
-    return rawExpenses.filter((e) => e.expense_scope === scopeFilter)
-  }, [rawExpenses, scopeFilter])
+    return rawExpenses.filter((e) => {
+      if (scopeFilter !== 'ALL' && e.expense_scope !== scopeFilter) return false
+      if (!matchesActorFilter({ actorId: e.paid_by, actorName: e.payer_name }, payerFilter)) {
+        return false
+      }
+      return true
+    })
+  }, [rawExpenses, scopeFilter, payerFilter])
+
+  const { paginatedItems: paginatedExpenses, safePage } = useMemo(
+    () => paginateItems(expenses, currentPage, pageSize),
+    [expenses, currentPage, pageSize]
+  )
   const { data: categories = [] } = useExpenseCategories()
   const { data: flats = [] } = useExpenseFlats()
   const reviewMutation = useReviewExpenseMutation()
@@ -340,7 +364,10 @@ export const ExpenseListPage: React.FC = () => {
               ].map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => setStatusFilter(tab.id as any)}
+                  onClick={() => {
+                    setStatusFilter(tab.id as any)
+                    setCurrentPage(1)
+                  }}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                     statusFilter === tab.id
                       ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
@@ -363,7 +390,10 @@ export const ExpenseListPage: React.FC = () => {
               ].map((pill) => (
                 <button
                   key={pill.id}
-                  onClick={() => setScopeFilter(pill.id as any)}
+                  onClick={() => {
+                    setScopeFilter(pill.id as any)
+                    setCurrentPage(1)
+                  }}
                   className={`px-3 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                     scopeFilter === pill.id
                       ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/40 font-bold'
@@ -375,25 +405,31 @@ export const ExpenseListPage: React.FC = () => {
               ))}
             </div>
 
-        {/* Row 2: Search, Category, Flat, Date Filters */}
+        {/* Row 2: Search, Category, Flat, Payer/Manager, Date Filters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
           {/* Search Box */}
-          <div className="lg:col-span-4 relative">
+          <div className="lg:col-span-3 relative">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ভাউচার নম্বর, বিবরণ বা পেয়ার দিয়ে খুঁজুন..."
+              onChange={(e) => {
+                setSearchQuery(e.target.value)
+                setCurrentPage(1)
+              }}
+              placeholder="ভাউচার নম্বর, বিবরণ বা পেয়ার/ম্যানেজার দিয়ে খুঁজুন..."
               className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all"
             />
           </div>
 
           {/* Category Filter */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             >
               <option value="ALL">সকল খাতের খরচ (All Categories)</option>
@@ -406,10 +442,13 @@ export const ExpenseListPage: React.FC = () => {
           </div>
 
           {/* Flat Scope Filter */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <select
               value={flatFilter}
-              onChange={(e) => setFlatFilter(e.target.value)}
+              onChange={(e) => {
+                setFlatFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             >
               <option value="ALL">সকল স্থান (All Scope)</option>
@@ -422,11 +461,35 @@ export const ExpenseListPage: React.FC = () => {
             </select>
           </div>
 
+          {/* Payer / Manager Filter */}
+          <div className="lg:col-span-3 relative">
+            <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+            <select
+              aria-label="ম্যানেজার বা পরিশোধকারী অনুযায়ী ফিল্টার"
+              value={payerFilter}
+              onChange={(e) => {
+                setPayerFilter(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+            >
+              <option value="ALL">সকল ম্যানেজার / পরিশোধকারী</option>
+              {payerOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Date Range Filter */}
           <div className="lg:col-span-2">
             <select
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value as any)}
+              onChange={(e) => {
+                setDateFilter(e.target.value as any)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
             >
               <option value="ALL">সর্বকালের সব (All Time)</option>
@@ -454,9 +517,12 @@ export const ExpenseListPage: React.FC = () => {
             onClick={() => {
               setSearchQuery('')
               setStatusFilter('ALL')
+              setScopeFilter('ALL')
               setCategoryFilter('ALL')
               setFlatFilter('ALL')
+              setPayerFilter('ALL')
               setDateFilter('ALL')
+              setCurrentPage(1)
             }}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors"
           >
@@ -480,7 +546,7 @@ export const ExpenseListPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-medium">
-                {expenses.map((expense) => {
+                {paginatedExpenses.map((expense) => {
                   const isPending = expense.approval_status === 'PENDING'
                   const isApproved = expense.approval_status === 'APPROVED'
                   const isRejected = expense.approval_status === 'REJECTED'
@@ -653,6 +719,14 @@ export const ExpenseListPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            totalItems={expenses.length}
+            currentPage={safePage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="টি খরচ ভাউচার"
+          />
         </div>
       )}
       </>

@@ -34,6 +34,7 @@ import type { FinancialAccount } from '@/types/database'
 import { Link } from 'react-router-dom'
 import { Modal } from '@/components/common/Modal'
 import { Button } from '@/components/common/Button'
+import { TablePagination, paginateItems } from '@/components/common/TablePagination'
 
 export interface LedgerEntry {
   id: string
@@ -168,6 +169,8 @@ export const FinancialAccountsPage: React.FC = () => {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('ALL')
   const [dateFilter, setDateFilter] = useState<'ALL' | 'THIS_MONTH' | 'LAST_MONTH'>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   const selectedAccount = useMemo(() => {
     return visibleAccounts.find((a) => a.id === selectedAccountId) || null
@@ -408,7 +411,7 @@ export const FinancialAccountsPage: React.FC = () => {
     }, 0)
   }, [visibleAccounts, getAccountEffectiveBalance])
 
-  // Filtered Ledger with account-scoped running balance
+  // Filtered Ledger with account-scoped running balance (calculated on full ledger BEFORE pagination)
   const filteredLedger = useMemo(() => {
     return computeAccountLedger({
       rawEntries: rawLedgerEntries,
@@ -417,6 +420,11 @@ export const FinancialAccountsPage: React.FC = () => {
       searchQuery,
     })
   }, [rawLedgerEntries, selectedAccountId, dateFilter, searchQuery])
+
+  const { paginatedItems: paginatedLedger, safePage } = useMemo(
+    () => paginateItems(filteredLedger, currentPage, pageSize),
+    [filteredLedger, currentPage, pageSize]
+  )
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -709,7 +717,10 @@ export const FinancialAccountsPage: React.FC = () => {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value)
+                  setCurrentPage(1)
+                }}
                 placeholder="ভাউচার বা বিবরণ খুঁজুন..."
                 className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:border-indigo-500"
               />
@@ -718,7 +729,10 @@ export const FinancialAccountsPage: React.FC = () => {
             {/* Account Selector */}
             <select
               value={selectedAccountId}
-              onChange={(e) => setSelectedAccountId(e.target.value)}
+              onChange={(e) => {
+                setSelectedAccountId(e.target.value)
+                setCurrentPage(1)
+              }}
               className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-medium focus:outline-none focus:border-indigo-500"
             >
               <option value="ALL">
@@ -734,7 +748,10 @@ export const FinancialAccountsPage: React.FC = () => {
             {/* Date Filter */}
             <select
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value as any)}
+              onChange={(e) => {
+                setDateFilter(e.target.value as any)
+                setCurrentPage(1)
+              }}
               className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-medium focus:outline-none focus:border-indigo-500"
             >
               <option value="ALL">সর্বকালের খতিয়ান</option>
@@ -767,7 +784,7 @@ export const FinancialAccountsPage: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  filteredLedger.map((row) => (
+                  paginatedLedger.map((row) => (
                     <tr key={row.id} className="hover:bg-slate-800/30">
                       <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
                         {formatDateBn(row.date)}
@@ -817,6 +834,14 @@ export const FinancialAccountsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            totalItems={filteredLedger.length}
+            currentPage={safePage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="টি লেনদেন"
+          />
         </div>
       </div>
 

@@ -31,7 +31,10 @@ import {
   X,
   MessageCircle,
   Pencil,
+  User,
 } from 'lucide-react'
+import { TablePagination, paginateItems } from '@/components/common/TablePagination'
+import { buildActorFilterOptions, matchesActorFilter } from '@/utils/voucherFilters'
 
 
 export const ReceiptListPage: React.FC = () => {
@@ -47,7 +50,10 @@ export const ReceiptListPage: React.FC = () => {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VALID' | 'VOID'>('ALL')
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<PaymentMethod | 'ALL'>('ALL')
+  const [collectorFilter, setCollectorFilter] = useState<string>('ALL')
   const [showOpeningDeposits, setShowOpeningDeposits] = useState(false)
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   // Modals state
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(Boolean(initialBoarderId))
@@ -75,9 +81,24 @@ export const ReceiptListPage: React.FC = () => {
     [rawReceipts, openingDepositReceipts, showOpeningDeposits]
   )
 
-  // Calculations for overview metrics
-  const validReceipts = allReceipts.filter((r) => !r.is_void)
-  const voidReceipts = allReceipts.filter((r) => r.is_void)
+  const collectorOptions = useMemo(
+    () =>
+      buildActorFilterOptions(
+        allReceipts.map((r) => ({ actorId: r.received_by, actorName: r.collector_name }))
+      ),
+    [allReceipts]
+  )
+
+  const collectorScopedReceipts = useMemo(() => {
+    if (collectorFilter === 'ALL') return allReceipts
+    return allReceipts.filter((r) =>
+      matchesActorFilter({ actorId: r.received_by, actorName: r.collector_name }, collectorFilter)
+    )
+  }, [allReceipts, collectorFilter])
+
+  // Calculations for overview metrics (reflect selected manager/collector filter cleanly)
+  const validReceipts = collectorScopedReceipts.filter((r) => !r.is_void)
+  const voidReceipts = collectorScopedReceipts.filter((r) => r.is_void)
   const totalCollected = validReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
   const totalVoided = voidReceipts.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
 
@@ -88,7 +109,7 @@ export const ReceiptListPage: React.FC = () => {
 
   // Client-side filtering for zero-latency instant search and snappy filters
   const displayedReceipts = useMemo(() => {
-    let result = allReceipts
+    let result = collectorScopedReceipts
 
     if (statusFilter === 'VALID') {
       result = result.filter((r) => !r.is_void)
@@ -105,7 +126,12 @@ export const ReceiptListPage: React.FC = () => {
     }
 
     return result
-  }, [allReceipts, statusFilter, paymentMethodFilter, search])
+  }, [collectorScopedReceipts, statusFilter, paymentMethodFilter, search])
+
+  const { paginatedItems: paginatedReceipts, safePage } = useMemo(
+    () => paginateItems(displayedReceipts, currentPage, pageSize),
+    [displayedReceipts, currentPage, pageSize]
+  )
 
   const paymentMethodLabel: Record<string, string> = {
     CASH: 'নগদ ক্যাশ',
@@ -219,7 +245,7 @@ export const ReceiptListPage: React.FC = () => {
         <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 backdrop-blur flex items-center justify-between">
           <div>
             <span className="text-xs font-medium text-slate-400 block mb-1">সর্বমোট রিসিপ্ট</span>
-            <span className="text-xl font-black text-white">{allReceipts.length} টি</span>
+            <span className="text-xl font-black text-white">{collectorScopedReceipts.length} টি</span>
             <span className="text-[11px] text-slate-500 block mt-0.5">অফিসিয়াল ট্রানজ্যাকশন</span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
@@ -250,14 +276,20 @@ export const ReceiptListPage: React.FC = () => {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="রিসিপ্ট নং, বর্ডারের নাম বা মোবাইল..."
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setCurrentPage(1)
+            }}
+            placeholder="রিসিপ্ট নং, বর্ডারের নাম, মোবাইল বা আদায়কারী..."
             className="w-full pl-9 pr-9 py-2 bg-slate-950/80 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
           />
           {search && (
             <button
               type="button"
-              onClick={() => setSearch('')}
+              onClick={() => {
+                setSearch('')
+                setCurrentPage(1)
+              }}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
               title="সার্চ মুছে ফেলুন"
             >
@@ -271,15 +303,21 @@ export const ReceiptListPage: React.FC = () => {
           {/* Status Tabs */}
           <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-medium">
             <button
-              onClick={() => setStatusFilter('ALL')}
+              onClick={() => {
+                setStatusFilter('ALL')
+                setCurrentPage(1)
+              }}
               className={`px-3 py-1 rounded-lg transition-all ${
                 statusFilter === 'ALL' ? 'bg-slate-800 text-white shadow' : 'text-slate-400'
               }`}
             >
-              সকল ({allReceipts.length})
+              সকল ({collectorScopedReceipts.length})
             </button>
             <button
-              onClick={() => setStatusFilter('VALID')}
+              onClick={() => {
+                setStatusFilter('VALID')
+                setCurrentPage(1)
+              }}
               className={`px-3 py-1 rounded-lg transition-all ${
                 statusFilter === 'VALID' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400'
               }`}
@@ -287,7 +325,10 @@ export const ReceiptListPage: React.FC = () => {
               বৈধ ({validReceipts.length})
             </button>
             <button
-              onClick={() => setStatusFilter('VOID')}
+              onClick={() => {
+                setStatusFilter('VOID')
+                setCurrentPage(1)
+              }}
               className={`px-3 py-1 rounded-lg transition-all ${
                 statusFilter === 'VOID' ? 'bg-rose-600 text-white shadow' : 'text-slate-400'
               }`}
@@ -301,7 +342,10 @@ export const ReceiptListPage: React.FC = () => {
             <CreditCard className="w-3.5 h-3.5 text-slate-500" />
             <select
               value={paymentMethodFilter}
-              onChange={(e) => setPaymentMethodFilter(e.target.value as any)}
+              onChange={(e) => {
+                setPaymentMethodFilter(e.target.value as any)
+                setCurrentPage(1)
+              }}
               className="bg-transparent text-white text-xs focus:outline-none cursor-pointer"
             >
               <option value="ALL">সকল মাধ্যম</option>
@@ -311,10 +355,34 @@ export const ReceiptListPage: React.FC = () => {
             </select>
           </div>
 
+          {/* Collector / Manager Selector */}
+          <div className="flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs text-slate-300">
+            <User className="w-3.5 h-3.5 text-slate-500" />
+            <select
+              aria-label="আদায়কারী ম্যানেজার অনুযায়ী ফিল্টার"
+              value={collectorFilter}
+              onChange={(e) => {
+                setCollectorFilter(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="bg-transparent text-white text-xs focus:outline-none cursor-pointer"
+            >
+              <option value="ALL" className="bg-slate-900">সকল আদায়কারী (ম্যানেজার)</option>
+              {collectorOptions.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-slate-900">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {openingDepositReceipts.length > 0 && (
             <button
               type="button"
-              onClick={() => setShowOpeningDeposits((prev) => !prev)}
+              onClick={() => {
+                setShowOpeningDeposits((prev) => !prev)
+                setCurrentPage(1)
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                 showOpeningDeposits
                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
@@ -378,7 +446,7 @@ export const ReceiptListPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                displayedReceipts.map((rc) => (
+                paginatedReceipts.map((rc) => (
                   <tr
                     key={rc.id}
                     className={`hover:bg-slate-800/30 transition-colors ${
@@ -506,6 +574,14 @@ export const ReceiptListPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          totalItems={displayedReceipts.length}
+          currentPage={safePage}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="টি মানি রিসিপ্ট"
+        />
       </div>
 
       {/* Collect Receipt Modal */}

@@ -32,6 +32,7 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import AddTransferModal from './components/AddTransferModal'
 import TransferRejectModal from './components/TransferRejectModal'
 import { CreateFinancialAccountModal } from './components/CreateFinancialAccountModal'
+import { TablePagination, paginateItems } from '@/components/common/TablePagination'
 
 export const AccountTransfersPage: React.FC = () => {
   const { profile } = useAuthStore()
@@ -43,6 +44,8 @@ export const AccountTransfersPage: React.FC = () => {
   const [toAccountFilter, setToAccountFilter] = useState<string>('ALL')
   const [statusFilter, setStatusFilter] = useState<ApprovalStatus | 'ALL'>('ALL')
   const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | 'THIS_MONTH'>('THIS_MONTH')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
   // Modals & Copy
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
@@ -85,6 +88,11 @@ export const AccountTransfersPage: React.FC = () => {
         (profile?.id && t.created_by === profile.id)
     )
   }, [transfers, isAdmin, visibleAccountIds, profile?.id])
+
+  const { paginatedItems: paginatedTransfers, safePage } = useMemo(
+    () => paginateItems(visibleTransfers, currentPage, pageSize),
+    [visibleTransfers, currentPage, pageSize]
+  )
 
   // Calculate Metrics (Only APPROVED transfers affect actual settled volume; track PENDING separately)
   const metrics = useMemo(() => {
@@ -388,7 +396,10 @@ export const AccountTransfersPage: React.FC = () => {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value)
+                setCurrentPage(1)
+              }}
               placeholder="ট্রান্সফার নং, রেফারেন্স..."
               className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500 transition-all"
             />
@@ -398,7 +409,10 @@ export const AccountTransfersPage: React.FC = () => {
           <div className="lg:col-span-3">
             <select
               value={fromAccountFilter}
-              onChange={(e) => setFromAccountFilter(e.target.value)}
+              onChange={(e) => {
+                setFromAccountFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
             >
               <option value="ALL">সকল উৎস একাউন্ট (From All)</option>
@@ -414,7 +428,10 @@ export const AccountTransfersPage: React.FC = () => {
           <div className="lg:col-span-2">
             <select
               value={toAccountFilter}
-              onChange={(e) => setToAccountFilter(e.target.value)}
+              onChange={(e) => {
+                setToAccountFilter(e.target.value)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
             >
               <option value="ALL">সকল গন্তব্য (To All)</option>
@@ -430,7 +447,10 @@ export const AccountTransfersPage: React.FC = () => {
           <div className="lg:col-span-2">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ApprovalStatus | 'ALL')}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as ApprovalStatus | 'ALL')
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
             >
               <option value="ALL">সকল স্ট্যাটাস</option>
@@ -444,7 +464,10 @@ export const AccountTransfersPage: React.FC = () => {
           <div className="lg:col-span-2">
             <select
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value as any)}
+              onChange={(e) => {
+                setDateFilter(e.target.value as any)
+                setCurrentPage(1)
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
             >
               <option value="THIS_MONTH">চলতি মাস</option>
@@ -474,6 +497,7 @@ export const AccountTransfersPage: React.FC = () => {
               setToAccountFilter('ALL')
               setStatusFilter('ALL')
               setDateFilter('ALL')
+              setCurrentPage(1)
             }}
             className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition-colors"
           >
@@ -496,7 +520,7 @@ export const AccountTransfersPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 font-medium">
-                {visibleTransfers.map((transfer) => {
+                {paginatedTransfers.map((transfer) => {
                   const isPending = transfer.status === 'PENDING'
                   const isRejected = transfer.status === 'REJECTED'
                   const isThisApproving = approvingId === transfer.id && reviewMutation.isPending
@@ -642,6 +666,14 @@ export const AccountTransfersPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            totalItems={visibleTransfers.length}
+            currentPage={safePage}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="টি ট্রান্সফার ভাউচার"
+          />
         </div>
       )}
 
