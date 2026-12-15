@@ -100,6 +100,7 @@ export interface PayrollSheet {
   payroll_month: string // e.g. '2026-11'
   payroll_batch_no: string // e.g. 'PAY-2026-11'
   total_basic_salary: number
+  total_allowances?: number
   total_bonuses: number
   total_deductions: number
   total_net_payable: number

@@ -15,8 +15,99 @@ import type {
   GeneratePayrollParams,
   DisbursePayrollItemParams,
 } from '@/types/hr'
+import {
+  isUuid,
+  mergePayrollSheetsWithRemote,
+  partitionPayrollItemsForRegeneration,
+} from '../utils/payrollSync'
 
 const SALARY_EXPENSE_CATEGORY_ID = 'a1111111-1111-4111-8111-111111111105'
+
+function getDhakaTodayStr(): string {
+  const now = new Date()
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000
+  const dhaka = new Date(utc + 3600000 * 6)
+  return `${dhaka.getFullYear()}-${String(dhaka.getMonth() + 1).padStart(2, '0')}-${String(dhaka.getDate()).padStart(2, '0')}`
+}
+
+async function ensureSalaryExpenseCategoryId(): Promise<string> {
+  const { data: existing } = await supabase
+    .from('expense_categories')
+    .select('id')
+    .or(`id.eq.${SALARY_EXPENSE_CATEGORY_ID},name.ilike.%বেতন%,name.ilike.%Salary%`)
+    .limit(1)
+    .maybeSingle()
+
+  if (existing?.id) return existing.id
+
+  await supabase.from('expense_categories').upsert(
+    {
+      id: SALARY_EXPENSE_CATEGORY_ID,
+      name: 'স্টাফ বেতন ও ভাতা',
+      description: 'কর্মকর্তা ও কর্মচারীদের বেতন, ভাতা ও অগ্রিম সংক্রান্ত ব্যয়',
+      is_active: true,
+    },
+    { onConflict: 'id' }
+  )
+  return SALARY_EXPENSE_CATEGORY_ID
+}
+
+async function ensureRemoteStaffUuid(staff: StaffMember): Promise<string> {
+  if (isUuid(staff.id)) return staff.id
+
+  if (staff.staff_code) {
+    const { data: existingByCode } = await supabase
+      .from('staff_members')
+      .select('id, staff_code')
+      .eq('staff_code', staff.staff_code)
+      .maybeSingle()
+
+    if (existingByCode?.id) {
+      const updated = getStoredStaff().map((s) =>
+        s.id === staff.id || s.staff_code === staff.staff_code ? { ...s, id: existingByCode.id } : s
+      )
+      saveStoredStaff(updated)
+      return existingByCode.id
+    }
+  }
+
+  const staffCode = staff.staff_code || `STF-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`
+  const { data: created, error } = await supabase
+    .from('staff_members')
+    .insert({
+      staff_code: staffCode,
+      profile_id: staff.profile_id || null,
+      full_name: staff.full_name,
+      phone_number: staff.phone_number || '01700000000',
+      emergency_contact: staff.emergency_contact || null,
+      designation: staff.designation || 'কর্মচারী',
+      department: staff.department || 'MANAGEMENT',
+      nid_number: staff.nid_number || null,
+      avatar_url: staff.avatar_url || null,
+      assigned_building_id: staff.assigned_building_id || null,
+      assigned_flat_id: staff.assigned_flat_id || null,
+      joining_date: staff.joining_date || getDhakaTodayStr(),
+      monthly_salary: Number(staff.monthly_salary) || 0,
+      allowances: staff.allowances || [],
+      deductions: staff.deductions || [],
+      is_active: staff.is_active ?? true,
+      payment_method: staff.payment_method || 'CASH',
+      bank_or_mfs_account: staff.bank_or_mfs_account || null,
+      notes: staff.notes || null,
+    })
+    .select('id')
+    .single()
+
+  if (error || !created?.id) {
+    throw new Error(`ডাটাবেসে কর্মচারী (${staff.full_name}) সিঙ্ক করতে ব্যর্থ: ${error?.message || 'Unknown error'}`)
+  }
+
+  const updated = getStoredStaff().map((s) =>
+    s.id === staff.id || s.staff_code === staffCode ? { ...s, id: created.id, staff_code: staffCode } : s
+  )
+  saveStoredStaff(updated)
+  return created.id
+}
 
 const LOCAL_STAFF_KEY = 'erp_staff_members_v1'
 const LOCAL_ADVANCES_KEY = 'erp_staff_advances_v1'
@@ -805,8 +896,13 @@ export function usePayrollSheets() {
             *,
             items:payroll_items(
               id,
+              payroll_sheet_id,
               staff_id,
               basic_salary,
+              allowances,
+              allowances_total,
+              deductions,
+              deductions_total,
               bonus_overtime,
               advance_deduction,
               absence_deduction,
@@ -815,8 +911,11 @@ export function usePayrollSheets() {
               paid_amount,
               payment_status,
               disbursed_from_account_id,
+              disbursed_by,
               disbursement_date,
+              expense_id,
               remarks,
+              created_at,
               staff:staff_members(id, full_name, staff_code, designation, department, monthly_salary, phone_number)
             )
           `)
@@ -825,38 +924,23 @@ export function usePayrollSheets() {
         if (error || !data) {
           console.warn('payroll_sheets fetch error, using stored cloud payroll:', error?.message)
           await pullHRCloudSync()
-          return getStoredPayroll()
+          return mergePayrollSheetsWithRemote({
+            remoteSheets: [],
+            localSheets: getStoredPayroll(),
+            isSupabaseConfigured,
+          })
         }
 
         const remoteSheets = (data || []) as PayrollSheet[]
         if (remoteSheets.length === 0) {
           await pullHRCloudSync()
-          const currentLocal = getStoredPayroll()
-          if (currentLocal.length > 0) {
-            return currentLocal
-          }
         }
 
-        // Merge remote and local sheets
-        const merged: PayrollSheet[] = [...remoteSheets]
-        const freshLocal = getStoredPayroll()
-        freshLocal.forEach((ls) => {
-          const existingIdx = merged.findIndex((ms) => ms.payroll_month === ls.payroll_month)
-          if (existingIdx === -1) {
-            merged.push(ls)
-          } else {
-            // Check if local sheet has allowances/deductions or is newer
-            const localHasAlwOrDed = (ls.items || []).some(
-              (i) => (i.allowances_total && i.allowances_total > 0) || (i.deductions_total && i.deductions_total > 0)
-            )
-            const localTime = ls.created_at ? new Date(ls.created_at).getTime() : 0
-            const remoteTime = merged[existingIdx].created_at ? new Date(merged[existingIdx].created_at).getTime() : 0
-            if (localHasAlwOrDed || localTime >= remoteTime) {
-              merged[existingIdx] = ls
-            }
-          }
+        return mergePayrollSheetsWithRemote({
+          remoteSheets,
+          localSheets: getStoredPayroll(),
+          isSupabaseConfigured,
         })
-        return merged
       } catch (err) {
         console.warn('payroll_sheets query exception:', err)
         await pullHRCloudSync()
@@ -954,8 +1038,18 @@ export function useGeneratePayrollSheet() {
         }
       })
 
-      // 3. Calculate payroll items
-      let totalBasic = 0
+      // 3. Ensure every staff member has a real Supabase UUID when online, then compute items
+      if (isSupabaseConfigured) {
+        const syncedStaffList: StaffMember[] = []
+        for (const s of staffList) {
+          const realStaffId = await ensureRemoteStaffUuid(s)
+          syncedStaffList.push({ ...s, id: realStaffId })
+        }
+        staffList.splice(0, staffList.length, ...syncedStaffList)
+      }
+
+      let totalPureBasic = 0
+      let totalAllowances = 0
       let totalDeductions = 0
       let totalNetPayable = 0
 
@@ -971,7 +1065,8 @@ export function useGeneratePayrollSheet() {
         const totalStaffDeductions = advanceDeduction + dedTotal
         const netPayable = Math.max(0, grossSalary - totalStaffDeductions)
 
-        totalBasic += grossSalary
+        totalPureBasic += basic
+        totalAllowances += alwTotal
         totalDeductions += totalStaffDeductions
         totalNetPayable += netPayable
 
@@ -1000,7 +1095,8 @@ export function useGeneratePayrollSheet() {
         id: `pay-${month}-${Date.now()}`,
         payroll_month: month,
         payroll_batch_no: batchNo,
-        total_basic_salary: totalBasic,
+        total_basic_salary: totalPureBasic + totalAllowances,
+        total_allowances: totalAllowances,
         total_bonuses: 0,
         total_deductions: totalDeductions,
         total_net_payable: totalNetPayable,
@@ -1012,50 +1108,101 @@ export function useGeneratePayrollSheet() {
         items: items,
       }
 
-      // Try saving to Supabase if configured
+      // Persist authoritatively to Supabase when configured so all items get real DB UUIDs
       if (isSupabaseConfigured) {
-        try {
-          const { data: sheetData, error: sheetErr } = await supabase
-            .from('payroll_sheets')
-            .upsert(
-              {
-                payroll_month: month,
-                payroll_batch_no: batchNo,
-                total_basic_salary: totalBasic,
-                total_bonuses: 0,
-                total_deductions: totalDeductions,
-                total_net_payable: totalNetPayable,
-                total_paid_amount: 0,
-                status: 'DRAFT',
-                prepared_by: profile?.id || null,
-                remarks: params.remarks || `${month} মাসের নিয়মিত বেতন শিট`,
-              },
-              { onConflict: 'payroll_batch_no' }
-            )
-            .select()
-            .single()
+        const { data: sheetData, error: sheetErr } = await supabase
+          .from('payroll_sheets')
+          .upsert(
+            {
+              payroll_month: month,
+              payroll_batch_no: batchNo,
+              total_basic_salary: totalPureBasic + totalAllowances,
+              total_allowances: totalAllowances,
+              total_bonuses: 0,
+              total_deductions: totalDeductions,
+              total_net_payable: totalNetPayable,
+              status: 'DRAFT',
+              prepared_by: profile?.id || null,
+              remarks: params.remarks || `${month} মাসের নিয়মিত বেতন শিট`,
+            },
+            { onConflict: 'payroll_batch_no' }
+          )
+          .select()
+          .single()
 
-          if (!sheetErr && sheetData) {
-            completeSheet.id = sheetData.id
-            const itemRows = items.map((i) => ({
-              payroll_sheet_id: sheetData.id,
-              staff_id: i.staff_id!,
-              basic_salary: i.basic_salary,
-              bonus_overtime: i.bonus_overtime,
-              advance_deduction: i.advance_deduction,
-              absence_deduction: i.absence_deduction,
-              other_deduction: i.other_deduction,
-              net_payable: i.net_payable,
-              paid_amount: 0,
-              payment_status: 'UNPAID',
-            }))
-
-            await supabase.from('payroll_items').delete().eq('payroll_sheet_id', sheetData.id)
-            await supabase.from('payroll_items').insert(itemRows)
-          }
-        } catch (supabaseErr) {
-          console.warn('Supabase payroll_sheets upsert failed, stored in local cache:', supabaseErr)
+        if (sheetErr || !sheetData) {
+          throw new Error(`বেতন শিট ডাটাবেসে সংরক্ষণ করা যায়নি: ${sheetErr?.message || 'Unknown error'}`)
         }
+
+        completeSheet.id = sheetData.id
+
+        // Preserve any employees who are ALREADY PAID for this month so regeneration never resets paid records
+        const { data: existingRemoteItems } = await supabase
+          .from('payroll_items')
+          .select('*, staff:staff_members(id, full_name, staff_code, designation, department, monthly_salary, phone_number)')
+          .eq('payroll_sheet_id', sheetData.id)
+
+        const { preservedPaidItems, itemsToUpsert } = partitionPayrollItemsForRegeneration({
+          existingRemoteItems: (existingRemoteItems || []) as PayrollItem[],
+          freshItems: items,
+        })
+
+        // Delete ONLY unpaid rows before inserting fresh UNPAID items with real DB UUIDs
+        await supabase
+          .from('payroll_items')
+          .delete()
+          .eq('payroll_sheet_id', sheetData.id)
+          .neq('payment_status', 'PAID')
+
+        let insertedRemoteItems: PayrollItem[] = []
+        if (itemsToUpsert.length > 0) {
+          const itemRows = itemsToUpsert.map((i) => ({
+            payroll_sheet_id: sheetData.id,
+            staff_id: i.staff_id,
+            basic_salary: i.basic_salary,
+            allowances: i.allowances || [],
+            allowances_total: i.allowances_total || 0,
+            deductions: i.deductions || [],
+            deductions_total: i.deductions_total || 0,
+            bonus_overtime: i.bonus_overtime || 0,
+            advance_deduction: i.advance_deduction,
+            absence_deduction: i.absence_deduction || 0,
+            other_deduction: i.other_deduction,
+            net_payable: i.net_payable,
+            paid_amount: 0,
+            payment_status: 'UNPAID',
+          }))
+
+          const { data: insertedRows, error: insertErr } = await supabase
+            .from('payroll_items')
+            .insert(itemRows)
+            .select('*, staff:staff_members(id, full_name, staff_code, designation, department, monthly_salary, phone_number)')
+
+          if (insertErr || !insertedRows) {
+            throw new Error(`কর্মচারীদের বেতন আইটেম ডাটাবেসে সংরক্ষণ করতে ব্যর্থ: ${insertErr?.message || 'Unknown error'}`)
+          }
+          insertedRemoteItems = insertedRows as PayrollItem[]
+        }
+
+        const allDbItems = [...(preservedPaidItems as PayrollItem[]), ...insertedRemoteItems]
+        const dbPaidTotal = allDbItems.reduce((s, it) => s + (Number(it.paid_amount) || 0), 0)
+        const dbNetTotal = allDbItems.reduce((s, it) => s + (Number(it.net_payable) || 0), 0)
+        const dbStatus: PayrollSheet['status'] =
+          allDbItems.length > 0 && allDbItems.every((it) => it.payment_status === 'PAID') ? 'DISBURSED' : 'DRAFT'
+
+        await supabase
+          .from('payroll_sheets')
+          .update({
+            total_net_payable: dbNetTotal,
+            total_paid_amount: dbPaidTotal,
+            status: dbStatus,
+          })
+          .eq('id', sheetData.id)
+
+        completeSheet.items = allDbItems
+        completeSheet.total_net_payable = dbNetTotal
+        completeSheet.total_paid_amount = dbPaidTotal
+        completeSheet.status = dbStatus
       }
 
       // Always save to localStorage and push immediately to cloud sync
@@ -1094,138 +1241,326 @@ export function useDisbursePayrollItem() {
 
   return useMutation({
     mutationFn: async (params: DisbursePayrollItemParams) => {
-      // 1. Update localStorage
-      const sheets = getStoredPayroll()
-      let matchedStaffId: string | null = null
+      // Offline / local-only mode
+      if (!isSupabaseConfigured) {
+        const sheets = getStoredPayroll()
+        let matchedStaffId: string | null = null
+        let disbursedAmount = 0
 
+        for (const sheet of sheets) {
+          const itm = (sheet.items || []).find((i) => i.id === params.payroll_item_id)
+          if (itm) {
+            itm.payment_status = 'PAID'
+            itm.paid_amount = itm.net_payable
+            itm.disbursed_from_account_id = params.disbursed_from_account_id
+            itm.disbursement_date = new Date().toISOString()
+            matchedStaffId = itm.staff_id
+            disbursedAmount = Number(itm.net_payable) || 0
+            break
+          }
+        }
+        saveStoredPayroll(sheets)
+
+        if (matchedStaffId) {
+          const advances = getStoredAdvances()
+          advances.forEach((adv) => {
+            if (adv.staff_id === matchedStaffId && adv.status === 'PENDING') {
+              adv.status = 'DEDUCTED'
+              adv.deducted_amount = adv.amount
+            }
+          })
+          saveStoredAdvances(advances)
+        }
+
+        const allAccs = getStoredFinancialAccounts()
+        const accIdx = allAccs.findIndex((a) => a.id === params.disbursed_from_account_id)
+        if (accIdx >= 0 && disbursedAmount > 0) {
+          allAccs[accIdx].current_balance = Math.max(0, (Number(allAccs[accIdx].current_balance) || 0) - disbursedAmount)
+          saveStoredFinancialAccounts(allAccs)
+        }
+        return { success: true, paid_amount: disbursedAmount }
+      }
+
+      // Online Supabase mode: NEVER mark local/UI as PAID until DB transaction succeeds.
+      let targetItemId = params.payroll_item_id
+
+      // 1. If UI passed a legacy non-UUID item ID, resolve or create the real DB UUID item first
+      if (!isUuid(targetItemId)) {
+        const localSheets = getStoredPayroll()
+        let matchedSheet: PayrollSheet | undefined
+        let matchedLocalItem: PayrollItem | undefined
+        for (const ls of localSheets) {
+          const found = (ls.items || []).find((i) => i.id === params.payroll_item_id)
+          if (found) {
+            matchedSheet = ls
+            matchedLocalItem = found
+            break
+          }
+        }
+
+        if (!matchedSheet || !matchedLocalItem) {
+          throw new Error('বেতন শিটের আইটেমটি খুঁজে পাওয়া যায়নি। অনুগ্রহ করে "বেতন শিট পুনর্গণনা করুন" বাটনে ক্লিক করে আবার চেষ্টা করুন।')
+        }
+
+        const staffMember =
+          matchedLocalItem.staff ||
+          getStoredStaff().find((s) => s.id === matchedLocalItem?.staff_id)
+
+        if (!staffMember) {
+          throw new Error('কর্মচারীর প্রোফাইল খুঁজে পাওয়া যায়নি।')
+        }
+
+        const realStaffId = await ensureRemoteStaffUuid(staffMember)
+        const batchNo = matchedSheet.payroll_batch_no || `PAY-${matchedSheet.payroll_month}`
+
+        const { data: dbSheet, error: dbSheetErr } = await supabase
+          .from('payroll_sheets')
+          .upsert(
+            {
+              payroll_month: matchedSheet.payroll_month,
+              payroll_batch_no: batchNo,
+              total_basic_salary: Number(matchedSheet.total_basic_salary) || 0,
+              total_allowances: Number(matchedSheet.total_allowances) || 0,
+              total_bonuses: Number(matchedSheet.total_bonuses) || 0,
+              total_deductions: Number(matchedSheet.total_deductions) || 0,
+              total_net_payable: Number(matchedSheet.total_net_payable) || 0,
+              status: matchedSheet.status === 'DISBURSED' ? 'DISBURSED' : 'DRAFT',
+              prepared_by: profile?.id || null,
+              remarks: matchedSheet.remarks || `${matchedSheet.payroll_month} মাসের নিয়মিত বেতন শিট`,
+            },
+            { onConflict: 'payroll_batch_no' }
+          )
+          .select('id')
+          .single()
+
+        if (dbSheetErr || !dbSheet?.id) {
+          throw new Error(`বেতন শিট ডাটাবেসে পাওয়া যায়নি: ${dbSheetErr?.message || 'Unknown error'}`)
+        }
+
+        const { data: existingDbItem } = await supabase
+          .from('payroll_items')
+          .select('id')
+          .eq('payroll_sheet_id', dbSheet.id)
+          .eq('staff_id', realStaffId)
+          .maybeSingle()
+
+        if (existingDbItem?.id) {
+          targetItemId = existingDbItem.id
+        } else {
+          const { data: createdDbItem, error: createItemErr } = await supabase
+            .from('payroll_items')
+            .insert({
+              payroll_sheet_id: dbSheet.id,
+              staff_id: realStaffId,
+              basic_salary: Number(matchedLocalItem.basic_salary) || 0,
+              allowances: matchedLocalItem.allowances || [],
+              allowances_total: Number(matchedLocalItem.allowances_total) || 0,
+              deductions: matchedLocalItem.deductions || [],
+              deductions_total: Number(matchedLocalItem.deductions_total) || 0,
+              bonus_overtime: Number(matchedLocalItem.bonus_overtime) || 0,
+              advance_deduction: Number(matchedLocalItem.advance_deduction) || 0,
+              absence_deduction: Number(matchedLocalItem.absence_deduction) || 0,
+              other_deduction: Number(matchedLocalItem.other_deduction) || 0,
+              net_payable: Number(matchedLocalItem.net_payable) || 0,
+              paid_amount: 0,
+              payment_status: 'UNPAID',
+            })
+            .select('id')
+            .single()
+
+          if (createItemErr || !createdDbItem?.id) {
+            throw new Error(`ডাটাবেসে বেতন আইটেম তৈরি করা যায়নি: ${createItemErr?.message || 'Unknown error'}`)
+          }
+          targetItemId = createdDbItem.id
+        }
+      }
+
+      // 2. Fetch authoritative payroll item from Supabase
+      const { data: item, error: itemFetchErr } = await supabase
+        .from('payroll_items')
+        .select('*, sheet:payroll_sheets(id, payroll_batch_no, payroll_month), staff:staff_members(id, staff_code, full_name, designation)')
+        .eq('id', targetItemId)
+        .single()
+
+      if (itemFetchErr || !item) {
+        throw new Error(`ডাটাবেসে বেতন আইটেম পাওয়া যায়নি: ${itemFetchErr?.message || 'Not found'}`)
+      }
+
+      if (item.payment_status === 'PAID') {
+        throw new Error('এই কর্মচারীর বেতন ইতিমধ্যে পরিশোধ করা হয়েছে।')
+      }
+
+      const payable = Math.max(0, Number(item.net_payable) || 0)
+      let disbursementResult: any = null
+      let rpcSucceeded = false
+
+      // 3. Attempt atomic PostgreSQL RPC first
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('fn_disburse_payroll_item', {
+        p_payroll_item_id: targetItemId,
+        p_disbursed_from_account_id: params.disbursed_from_account_id,
+        p_remarks: params.remarks || null,
+      })
+
+      if (!rpcErr && rpcData) {
+        rpcSucceeded = true
+        disbursementResult = rpcData
+      } else if (rpcErr) {
+        // Rethrow explicit business validation errors from RPC directly
+        const msg = String(rpcErr.message || '')
+        if (msg.includes('ইতিমধ্যে পরিশোধ') || msg.includes('সক্রিয় নয়') || msg.includes('পর্যাপ্ত ব্যালেন্স নেই')) {
+          throw new Error(msg)
+        }
+        console.warn('fn_disburse_payroll_item RPC fallback triggered:', msg)
+      }
+
+      // 4. Authoritative direct DB transaction fallback (with strict error propagation — zero silent swallow!)
+      if (!rpcSucceeded) {
+        let createdExpenseId: string | null = null
+        const todayStr = getDhakaTodayStr()
+
+        if (payable > 0) {
+          const { data: acc, error: accFetchErr } = await supabase
+            .from('financial_accounts')
+            .select('id, current_balance, is_active')
+            .eq('id', params.disbursed_from_account_id)
+            .single()
+
+          if (accFetchErr || !acc || !acc.is_active) {
+            throw new Error('নির্বাচিত অ্যাকাউন্টটি খুঁজে পাওয়া যায়নি বা সক্রিয় নয়।')
+          }
+
+          const currentBal = Number(acc.current_balance) || 0
+          if (currentBal < payable) {
+            throw new Error(`নির্বাচিত অ্যাকাউন্টে পর্যাপ্ত ব্যালেন্স নেই। প্রয়োজনীয়: ৳${payable}, বর্তমান: ৳${currentBal}`)
+          }
+
+          const categoryId = await ensureSalaryExpenseCategoryId()
+          const staffCodeSuffix = item.staff?.staff_code
+            ? String(item.staff.staff_code).slice(4)
+            : targetItemId.slice(-4)
+          const expVoucherNo = `EXP-${item.sheet?.payroll_batch_no || 'PAY'}-${staffCodeSuffix}`
+          const payerId =
+            profile?.id ||
+            (await supabase.from('profiles').select('id').in('role', ['SUPER_ADMIN', 'ADMIN', 'MANAGER']).limit(1).maybeSingle()).data?.id ||
+            null
+
+          const { data: expRow, error: expErr } = await supabase
+            .from('expenses')
+            .insert({
+              expense_voucher_no: expVoucherNo,
+              category_id: categoryId,
+              amount: payable,
+              source_account_id: params.disbursed_from_account_id,
+              expense_date: todayStr,
+              description:
+                params.remarks ||
+                `${item.sheet?.payroll_month || ''} মাসের চূড়ান্ত বেতন পরিশোধ: ${item.staff?.full_name || 'কর্মী'} (${item.staff?.designation || '-'})`,
+              paid_by: payerId,
+              approval_status: 'APPROVED',
+            })
+            .select('id')
+            .single()
+
+          if (expErr || !expRow?.id) {
+            throw new Error(`খরচ ভাউচার তৈরি করতে ব্যর্থ হয়েছে: ${expErr?.message || 'Unknown error'}`)
+          }
+          createdExpenseId = expRow.id
+
+          const { error: balErr } = await supabase
+            .from('financial_accounts')
+            .update({ current_balance: Math.max(0, currentBal - payable) })
+            .eq('id', params.disbursed_from_account_id)
+
+          if (balErr) {
+            throw new Error(`অ্যাকাউন্ট থেকে টাকা কর্তন করতে ব্যর্থ হয়েছে: ${balErr.message}`)
+          }
+        }
+
+        const { error: itemUpdErr } = await supabase
+          .from('payroll_items')
+          .update({
+            payment_status: 'PAID',
+            paid_amount: payable,
+            disbursed_from_account_id: params.disbursed_from_account_id,
+            disbursed_by: profile?.id || null,
+            disbursement_date: new Date().toISOString(),
+            expense_id: createdExpenseId,
+            remarks: params.remarks || item.remarks || null,
+          })
+          .eq('id', targetItemId)
+
+        if (itemUpdErr) {
+          throw new Error(`বেতন পরিশোধের স্ট্যাটাস আপডেট করতে ব্যর্থ: ${itemUpdErr.message}`)
+        }
+
+        if (Number(item.advance_deduction) > 0) {
+          await supabase
+            .from('staff_advances')
+            .update({
+              status: 'DEDUCTED',
+              deducted_amount: Number(item.advance_deduction),
+              payroll_sheet_id: item.payroll_sheet_id,
+            })
+            .eq('staff_id', item.staff_id)
+            .eq('status', 'PENDING')
+        }
+
+        // Update aggregate sheet totals
+        const { data: sheetItemsAfter } = await supabase
+          .from('payroll_items')
+          .select('paid_amount, payment_status')
+          .eq('payroll_sheet_id', item.payroll_sheet_id)
+
+        if (sheetItemsAfter && sheetItemsAfter.length > 0) {
+          const totalPaidSheet = sheetItemsAfter.reduce((s: number, it: any) => s + (Number(it.paid_amount) || 0), 0)
+          const allPaidSheet = sheetItemsAfter.every((it: any) => it.payment_status === 'PAID')
+          await supabase
+            .from('payroll_sheets')
+            .update({
+              total_paid_amount: totalPaidSheet,
+              status: allPaidSheet ? 'DISBURSED' : 'APPROVED',
+            })
+            .eq('id', item.payroll_sheet_id)
+        }
+
+        disbursementResult = { success: true, paid_amount: payable, expense_id: createdExpenseId }
+      }
+
+      // 5. Sync localStorage & cloud sync ONLY AFTER Supabase succeeded
+      const sheets = getStoredPayroll()
+      let updatedLocal = false
       for (const sheet of sheets) {
-        const itm = (sheet.items || []).find((i) => i.id === params.payroll_item_id)
+        const itm = (sheet.items || []).find(
+          (i) =>
+            i.id === params.payroll_item_id ||
+            i.id === targetItemId ||
+            (item.staff?.staff_code && i.staff?.staff_code === item.staff.staff_code && sheet.payroll_month === item.sheet?.payroll_month)
+        )
         if (itm) {
+          itm.id = targetItemId
+          itm.staff_id = item.staff_id
           itm.payment_status = 'PAID'
-          itm.paid_amount = itm.net_payable
+          itm.paid_amount = payable
           itm.disbursed_from_account_id = params.disbursed_from_account_id
           itm.disbursement_date = new Date().toISOString()
-          matchedStaffId = itm.staff_id
+          itm.expense_id = disbursementResult?.expense_id || itm.expense_id
+          updatedLocal = true
           break
         }
       }
-      saveStoredPayroll(sheets)
-
-      // Deduct advance from local advances
-      if (matchedStaffId) {
-        const advances = getStoredAdvances()
-        advances.forEach((adv) => {
-          if (adv.staff_id === matchedStaffId && adv.status === 'PENDING') {
-            adv.status = 'DEDUCTED'
-            adv.deducted_amount = adv.amount
-          }
-        })
-        saveStoredAdvances(advances)
+      if (updatedLocal) {
+        saveStoredPayroll(sheets)
+        await pushHRCloudSyncImmediate()
       }
 
-      // Update local financial accounts
       const allAccs = getStoredFinancialAccounts()
       const accIdx = allAccs.findIndex((a) => a.id === params.disbursed_from_account_id)
-      let disbursedAmount = 0
-      for (const sheet of sheets) {
-        const itm = (sheet.items || []).find((i) => i.id === params.payroll_item_id)
-        if (itm) {
-          disbursedAmount = itm.net_payable
-          break
-        }
-      }
-      if (accIdx >= 0 && disbursedAmount > 0) {
-        allAccs[accIdx].current_balance = Math.max(0, (Number(allAccs[accIdx].current_balance) || 0) - disbursedAmount)
+      if (accIdx >= 0 && payable > 0) {
+        allAccs[accIdx].current_balance = Math.max(0, (Number(allAccs[accIdx].current_balance) || 0) - payable)
         saveStoredFinancialAccounts(allAccs)
       }
 
-      // 2. If Supabase configured, execute DB transaction or direct update
-      if (isSupabaseConfigured) {
-        try {
-          const { data: rpcData, error: rpcErr } = await supabase.rpc('fn_disburse_payroll_item', {
-            p_payroll_item_id: params.payroll_item_id,
-            p_disbursed_from_account_id: params.disbursed_from_account_id,
-            p_remarks: params.remarks || null,
-          })
-          if (!rpcErr && rpcData) {
-            return rpcData
-          }
-        } catch (err) {
-          console.warn('fn_disburse_payroll_item RPC fallback:', err)
-        }
-
-        try {
-          // Direct fallback update
-          const { data: item } = await supabase
-            .from('payroll_items')
-            .select('*, sheet:payroll_sheets(payroll_batch_no, payroll_month), staff:staff_members(full_name, designation)')
-            .eq('id', params.payroll_item_id)
-            .single()
-
-          if (item) {
-            if (item.net_payable > 0) {
-              const expVoucherNo = `EXP-${item.sheet?.payroll_batch_no || 'PAY'}-${item.id.slice(-4)}`
-              try {
-                await supabase.from('expenses').insert({
-                  expense_voucher_no: expVoucherNo,
-                  category_id: SALARY_EXPENSE_CATEGORY_ID,
-                  amount: item.net_payable,
-                  source_account_id: params.disbursed_from_account_id,
-                  expense_date: new Date().toISOString().slice(0, 10),
-                  description: `${item.sheet?.payroll_month || ''} মাসের চূড়ান্ত বেতন পরিশোধ: ${item.staff?.full_name || 'কর্মী'} (${item.staff?.designation || '-'})`,
-                  paid_by: profile?.id || null,
-                  approval_status: 'APPROVED',
-                })
-              } catch (e) {
-                console.warn('Could not insert salary disbursement expense:', e)
-              }
-
-              try {
-                const { data: acc } = await supabase
-                  .from('financial_accounts')
-                  .select('current_balance')
-                  .eq('id', params.disbursed_from_account_id)
-                  .single()
-                if (acc) {
-                  await supabase
-                    .from('financial_accounts')
-                    .update({
-                      current_balance: Math.max(0, (Number(acc.current_balance) || 0) - item.net_payable),
-                    })
-                    .eq('id', params.disbursed_from_account_id)
-                }
-              } catch (accErr) {
-                console.warn('Could not decrement account balance for salary disbursement:', accErr)
-              }
-            }
-
-            await supabase
-              .from('payroll_items')
-              .update({
-                payment_status: 'PAID',
-                paid_amount: item.net_payable,
-                disbursed_from_account_id: params.disbursed_from_account_id,
-                disbursed_by: profile?.id || null,
-                disbursement_date: new Date().toISOString(),
-                remarks: params.remarks,
-              })
-              .eq('id', params.payroll_item_id)
-
-            await supabase
-              .from('staff_advances')
-              .update({
-                status: 'DEDUCTED',
-                deducted_amount: item.advance_deduction,
-              })
-              .eq('staff_id', item.staff_id)
-              .eq('status', 'PENDING')
-          }
-        } catch (supaErr) {
-          console.warn('Supabase disburse fallback exception:', supaErr)
-        }
-      }
-
-      return { success: true }
+      return disbursementResult || { success: true, paid_amount: payable }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payroll-sheets'] })
@@ -1234,6 +1569,7 @@ export function useDisbursePayrollItem() {
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
       queryClient.invalidateQueries({ queryKey: ['staff-advances'] })
+      queryClient.invalidateQueries({ queryKey: ['reports-data'] })
     },
   })
 }

@@ -17,6 +17,7 @@ import {
   getVisibleFinancialAccounts,
 } from '@/features/billing/api/useReceipts'
 import { getStoredAdvances, getStoredPayroll } from '@/features/hr/api/useHR'
+import { isPayrollExpenseAlreadyRecorded } from '@/features/hr/utils/payrollSync'
 
 // ==============================================================================
 // Types & Interfaces
@@ -425,28 +426,29 @@ async function mergeSalaryExpenses(
             payment_status,
             disbursed_from_account_id,
             disbursement_date,
+            expense_id,
             remarks,
-            staff:staff_members(full_name, designation)
+            staff:staff_members(full_name, staff_code, designation)
           )
         `)
       if (sheetsData) payrollSheets = sheetsData
     } catch (e) {}
   }
 
-  const localPayroll = getStoredPayroll()
-  localPayroll.forEach((lp) => {
-    if (!payrollSheets.some((p) => p.id === lp.id || p.payroll_batch_no === lp.payroll_batch_no)) {
-      payrollSheets.push(lp)
-    }
-  })
+  if (!isSupabaseConfigured) {
+    const localPayroll = getStoredPayroll()
+    localPayroll.forEach((lp) => {
+      if (!payrollSheets.some((p) => p.id === lp.id || p.payroll_batch_no === lp.payroll_batch_no)) {
+        payrollSheets.push(lp)
+      }
+    })
+  }
 
   payrollSheets.forEach((sheet) => {
     (sheet.items || []).forEach((item: any) => {
       if (item.payment_status === 'PAID' && item.paid_amount > 0 && item.disbursed_from_account_id) {
-        const voucherNo = `PAY-${sheet.payroll_batch_no || 'DISB'}-${item.id.slice(-4)}`
-        const alreadyExists = merged.some(
-          (e) => e.expense_voucher_no === voucherNo || (e.description && e.description.includes(item.id))
-        )
+        const voucherNo = `EXP-${sheet.payroll_batch_no || 'DISB'}-${item.staff?.staff_code ? String(item.staff.staff_code).slice(4) : item.id.slice(-4)}`
+        const alreadyExists = isPayrollExpenseAlreadyRecorded(item, sheet.payroll_batch_no, merged)
         if (!alreadyExists) {
           merged.push({
             id: `pay-${item.id}`,

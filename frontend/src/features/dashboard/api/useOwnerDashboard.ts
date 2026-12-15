@@ -5,6 +5,7 @@ import { isNonCashAccountReceipt } from '@/features/billing/api/useReceipts'
 import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
 import { computeUpcomingAdvanceSummary } from '@/features/accommodation/utils/seatOccupancy'
 import { filterIncomesForManager } from '@/utils/managerScoping'
+import { isPayrollExpenseAlreadyRecorded } from '@/features/hr/utils/payrollSync'
 import { computeDashboardCashCollections } from '../utils/cashCollections'
 
 // ==============================================================================
@@ -361,7 +362,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           supabase.from('account_transfers').select('id, from_account_id, to_account_id, amount, transfer_date, status'),
           supabase.from('profiles').select('id, full_name, phone_number, role'),
           supabase.from('staff_advances').select('id, amount, disbursed_from_account_id, status, voucher_no, expense_id, advance_date, disbursed_by'),
-          supabase.from('payroll_items').select('id, paid_amount, payment_status, disbursed_from_account_id'),
+          supabase.from('payroll_items').select('id, paid_amount, payment_status, disbursed_from_account_id, expense_id, disbursement_date, sheet:payroll_sheets(payroll_batch_no), staff:staff_members(full_name, staff_code)'),
         ])
 
         let rpcKpis: any = null
@@ -419,15 +420,25 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           }
         })
 
-        // Merge paid payroll items into expenses
+        // Merge paid payroll items into expenses (deduplicating against real linked expense vouchers)
         rawPayroll.forEach((item: any) => {
           if (item.payment_status === 'PAID' && item.paid_amount > 0 && item.disbursed_from_account_id) {
-            allExpenses.push({
-              id: `pay-${item.id}`,
-              amount: Number(item.paid_amount) || 0,
-              approval_status: 'APPROVED',
-              source_account_id: item.disbursed_from_account_id,
-            })
+            const sheetObj = Array.isArray(item.sheet) ? item.sheet[0] : item.sheet
+            const staffObj = Array.isArray(item.staff) ? item.staff[0] : item.staff
+            const alreadyLinked = isPayrollExpenseAlreadyRecorded(
+              { ...item, staff: staffObj },
+              sheetObj?.payroll_batch_no,
+              allExpenses
+            )
+            if (!alreadyLinked) {
+              allExpenses.push({
+                id: `pay-${item.id}`,
+                amount: Number(item.paid_amount) || 0,
+                approval_status: 'APPROVED',
+                source_account_id: item.disbursed_from_account_id,
+                expense_date: item.disbursement_date ? String(item.disbursement_date).slice(0, 10) : undefined,
+              })
+            }
           }
         })
 
