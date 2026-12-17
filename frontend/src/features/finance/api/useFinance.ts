@@ -708,6 +708,7 @@ export function useRecordTransferMutation() {
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['system_notifications'] })
+      queryClient.invalidateQueries({ queryKey: ['reports-data'] })
     },
   })
 }
@@ -791,6 +792,7 @@ export function useReviewTransferMutation() {
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['system_notifications'] })
+      queryClient.invalidateQueries({ queryKey: ['reports-data'] })
     },
   })
 }

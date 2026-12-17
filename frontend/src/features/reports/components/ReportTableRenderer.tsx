@@ -561,7 +561,10 @@ export const ReportTableRenderer: React.FC<ReportTableRendererProps> = ({
   // 10. OWNER_DEPOSITS
   if (reportId === 'OWNER_DEPOSITS') {
     const rows = (data?.ownerDeposits ?? []) as OwnerDepositRow[]
-    const sumAmount = rows.reduce((s, r) => s + r.amount, 0)
+    const sumAmount = rows.reduce(
+      (s, r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED' ? s + r.amount : s),
+      0
+    )
 
     return (
       <div className="overflow-x-auto rounded-xl border border-slate-800">
@@ -584,32 +587,40 @@ export const ReportTableRenderer: React.FC<ReportTableRendererProps> = ({
                 <td colSpan={8} className="py-8 text-center text-slate-500">কোনো ওনার ডিপোজিট পাওয়া যায়নি।</td>
               </tr>
             ) : (
-              rows.map((r, i) => (
+              rows.map((r, i) => {
+                const isConfirmed = r.status === 'CONFIRMED' || r.status === 'APPROVED'
+                const isRejected = r.status === 'REJECTED'
+                return (
                 <tr key={i} className={i % 2 === 0 ? 'bg-slate-900/30' : 'bg-slate-800/20'}>
                   <td className="py-3 px-4 font-mono font-semibold text-slate-300">{r.depositNumber}</td>
                   <td className="py-3 px-4 text-slate-400">{formatDate(r.date)}</td>
                   <td className="py-3 px-4 font-semibold text-slate-200">{r.managerName}</td>
                   <td className="py-3 px-4 text-slate-400 text-[11px]">{r.fromAccountName} ➔ {r.toAccountName}</td>
-                  <td className="py-3 px-4 text-right font-bold text-emerald-400">{formatBDT(r.amount)}</td>
+                  <td className={`py-3 px-4 text-right font-bold ${isRejected ? 'text-slate-500 line-through' : 'text-emerald-400'}`}>
+                    {formatBDT(r.amount)}
+                  </td>
                   <td className="py-3 px-4 text-center text-slate-300">{r.paymentMethod}</td>
                   <td className="py-3 px-4 text-center">
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      r.status === 'CONFIRMED'
+                      isConfirmed
                         ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                        : isRejected
+                        ? 'bg-rose-950 text-rose-300 border border-rose-800'
                         : 'bg-amber-950 text-amber-300 border border-amber-800'
                     }`}>
-                      {r.status}
+                      {isConfirmed ? 'অনুমোদিত (CONFIRMED)' : isRejected ? 'প্রত্যাখ্যাত (REJECTED)' : 'অপেক্ষমাণ (PENDING)'}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-slate-400">{r.confirmedBy} ({r.confirmedAt})</td>
                 </tr>
-              ))
+                )
+              })
             )}
           </tbody>
           {rows.length > 0 && (
             <tfoot className="bg-slate-900 font-bold border-t-2 border-slate-700 text-slate-200">
               <tr>
-                <td colSpan={4} className="py-3 px-4">সর্বমোট জমা (TOTAL)</td>
+                <td colSpan={4} className="py-3 px-4">সর্বমোট অনুমোদিত জমা (TOTAL)</td>
                 <td className="py-3 px-4 text-right text-emerald-400 text-sm">{formatBDT(sumAmount)}</td>
                 <td colSpan={3}></td>
               </tr>

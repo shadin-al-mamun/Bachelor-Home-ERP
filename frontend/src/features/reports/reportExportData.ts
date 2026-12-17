@@ -247,7 +247,10 @@ export function getReportExportData(reportId: ReportId, data: any): ReportExport
   // 10. OWNER_DEPOSITS
   if (reportId === 'OWNER_DEPOSITS') {
     const rows = (data?.ownerDeposits ?? []) as OwnerDepositRow[]
-    const sumAmount = rows.reduce((s, r) => s + r.amount, 0)
+    const sumAmount = rows.reduce(
+      (s, r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED' ? s + r.amount : s),
+      0
+    )
 
     const columns: ExportColumn[] = [
       { header: 'জমা নম্বর / Deposit #', key: 'depositNumber', width: 18 },
@@ -272,7 +275,10 @@ export function getReportExportData(reportId: ReportId, data: any): ReportExport
   // 11. CASH_HANDOVERS
   if (reportId === 'CASH_HANDOVERS') {
     const rows = (data?.cashHandovers ?? []) as CashHandoverRow[]
-    const sumAmount = rows.reduce((s, r) => s + r.amount, 0)
+    const sumAmount = rows.reduce(
+      (s, r) => (r.status === 'CONFIRMED' || r.status === 'APPROVED' ? s + r.amount : s),
+      0
+    )
 
     const columns: ExportColumn[] = [
       { header: 'হ্যান্ডওভার নম্বর / Handover #', key: 'handoverNumber', width: 20 },

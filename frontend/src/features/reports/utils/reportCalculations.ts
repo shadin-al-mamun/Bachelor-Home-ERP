@@ -4,6 +4,7 @@ import type {
   DailyIncomeExpenseRow,
   WeeklyIncomeExpenseRow,
   MonthlyOperatingStatementRow,
+  OwnerDepositRow,
 } from '../types'
 
 export interface ReportReceiptInput extends ReceiptClassificationInput {
@@ -363,4 +364,202 @@ export function computeReportsCashAndPnL(params: {
     weeklyIncomeExpense,
     monthlyOperatingStatement,
   }
+}
+
+export interface ReportTransferAccountInfo {
+  id?: string | null
+  account_name?: string | null
+  account_number?: string | null
+  account_type?: string | null
+  assigned_manager_id?: string | null
+}
+
+export interface ReportAccountTransferInput {
+  id?: string
+  transfer_number?: string | null
+  from_account_id?: string | null
+  to_account_id?: string | null
+  amount?: number | string | null
+  transfer_date?: string | null
+  created_at?: string | null
+  reference?: string | null
+  remarks?: string | null
+  status?: string | null
+  created_by?: string | null
+  reviewed_by?: string | null
+  reviewed_at?: string | null
+  updated_at?: string | null
+  from_account?: ReportTransferAccountInfo | ReportTransferAccountInfo[] | null
+  to_account?: ReportTransferAccountInfo | ReportTransferAccountInfo[] | null
+  creator?: { id?: string | null; full_name?: string | null } | Array<{ id?: string | null; full_name?: string | null }> | null
+  reviewer?: { id?: string | null; full_name?: string | null } | Array<{ id?: string | null; full_name?: string | null }> | null
+}
+
+function pickSingle<T>(val: T | T[] | null | undefined): T | null {
+  if (!val) return null
+  return Array.isArray(val) ? val[0] ?? null : val
+}
+
+function isManagerCashDrawerAccount(acc: ReportTransferAccountInfo | null): boolean {
+  if (!acc) return false
+  const accType = String(acc.account_type || '').toUpperCase()
+  if (accType === 'CASH_MANAGER') return true
+  if (accType === 'CASH_OWNER' || accType === 'BANK' || accType === 'MFS') return false
+  const accNum = String(acc.account_number || '').toUpperCase()
+  const accName = String(acc.account_name || '').toLowerCase()
+  return (
+    accNum.startsWith('MGR-') ||
+    accName.includes('manager') ||
+    accName.includes('ম্যানেজার') ||
+    accName.includes('ক্যাশ ড্রয়ার') ||
+    accName.includes('ক্যাশ ড্রয়ার')
+  )
+}
+
+function isOwnerOrMainVaultAccount(acc: ReportTransferAccountInfo | null): boolean {
+  if (!acc) return false
+  if (isManagerCashDrawerAccount(acc)) return false
+  const accType = String(acc.account_type || '').toUpperCase()
+  if (accType === 'CASH_OWNER' || accType === 'BANK' || accType === 'MFS') return true
+  const accNum = String(acc.account_number || '').toUpperCase()
+  const accName = String(acc.account_name || '').toLowerCase()
+  return (
+    accNum.includes('MAIN') ||
+    accName.includes('main') ||
+    accName.includes('মেইন') ||
+    accName.includes('owner') ||
+    accName.includes('ওনার') ||
+    accName.includes('admin') ||
+    accName.includes('এডমিন') ||
+    accName.includes('অ্যাডমিন') ||
+    accName.includes('vault')
+  )
+}
+
+/**
+ * Identifies funds transferred from a Manager Cash Drawer into the Hostel Main / Owner / Bank account
+ * via the Account Transfers module (`/finance/transfers`).
+ */
+export function isManagerToOwnerAccountTransfer(transfer: ReportAccountTransferInput): boolean {
+  if (transfer.from_account_id && transfer.to_account_id && transfer.from_account_id === transfer.to_account_id) {
+    return false
+  }
+  const fromAcc = pickSingle(transfer.from_account)
+  const toAcc = pickSingle(transfer.to_account)
+  return isManagerCashDrawerAccount(fromAcc) && isOwnerOrMainVaultAccount(toAcc)
+}
+
+/**
+ * Combines legacy `owner_deposits` rows with Manager-to-Main/Owner `account_transfers`
+ * so the Owner Deposit Report reflects real deposits made from `/finance/transfers`.
+ */
+export function buildOwnerDepositReportRows(params: {
+  rawOwnerDeposits: any[]
+  rawTransfers: ReportAccountTransferInput[]
+  profileNameMap?: Map<string, string>
+  startDate: string
+  endDate: string
+  managerId?: string
+  accountId?: string
+}): OwnerDepositRow[] {
+  const {
+    rawOwnerDeposits,
+    rawTransfers,
+    profileNameMap = new Map<string, string>(),
+    startDate,
+    endDate,
+    managerId,
+    accountId,
+  } = params
+
+  const rows: OwnerDepositRow[] = []
+  const seenKeys = new Set<string>()
+
+  for (const dep of rawOwnerDeposits) {
+    const depDate = toDhakaDateKey(dep.created_at, startDate)
+    if (depDate < startDate || depDate > endDate) continue
+    if (managerId && dep.manager_id !== managerId) continue
+    if (accountId && dep.from_account_id !== accountId && dep.to_account_id !== accountId) continue
+
+    const mgr = pickSingle<any>(dep.manager)
+    const fromAcc = pickSingle<any>(dep.from_account)
+    const toAcc = pickSingle<any>(dep.to_account)
+    const conf = pickSingle<any>(dep.confirmer)
+
+    const depNo = dep.deposit_number || `DEP-${dep.id}`
+    seenKeys.add(depNo)
+
+    rows.push({
+      depositNumber: depNo,
+      date: depDate || '—',
+      managerName: mgr?.full_name || profileNameMap.get(dep.manager_id) || 'ম্যানেজার',
+      fromAccountName: fromAcc?.account_name || 'Manager Cash Box',
+      toAccountName: toAcc?.account_name || 'Hostel Main Account',
+      amount: Number(dep.amount) || 0,
+      paymentMethod: dep.payment_method || 'CASH',
+      transactionRef: dep.transaction_reference || '—',
+      status: dep.status || 'CONFIRMED',
+      confirmedBy: conf?.full_name || profileNameMap.get(dep.confirmed_by) || '—',
+      confirmedAt: dep.confirmed_at ? toDhakaDateKey(dep.confirmed_at) : '—',
+    })
+  }
+
+  for (const tr of rawTransfers) {
+    if (!isManagerToOwnerAccountTransfer(tr)) continue
+
+    const trDate = toDhakaDateKey(tr.transfer_date || tr.created_at)
+    if (!trDate || trDate < startDate || trDate > endDate) continue
+
+    const fromAcc = pickSingle(tr.from_account)
+    const toAcc = pickSingle(tr.to_account)
+    const creator = pickSingle(tr.creator)
+    const reviewer = pickSingle(tr.reviewer)
+
+    if (managerId && tr.created_by !== managerId && fromAcc?.assigned_manager_id !== managerId) {
+      continue
+    }
+    if (accountId && tr.from_account_id !== accountId && tr.to_account_id !== accountId) {
+      continue
+    }
+
+    const depNo = tr.transfer_number || `TRF-${tr.id || ''}`
+    if (seenKeys.has(depNo)) continue
+    seenKeys.add(depNo)
+
+    const rawStatus = String(tr.status || 'APPROVED').toUpperCase()
+    const normalizedStatus =
+      rawStatus === 'APPROVED' ? 'CONFIRMED' : rawStatus === 'REJECTED' ? 'REJECTED' : 'PENDING'
+
+    const managerName =
+      (fromAcc?.assigned_manager_id && profileNameMap.get(fromAcc.assigned_manager_id)) ||
+      creator?.full_name ||
+      (tr.created_by && profileNameMap.get(tr.created_by)) ||
+      'ম্যানেজার'
+
+    const confirmerName =
+      reviewer?.full_name ||
+      (tr.reviewed_by && profileNameMap.get(tr.reviewed_by)) ||
+      (normalizedStatus === 'CONFIRMED' ? 'অ্যাডমিন / রিসিভ অনুমোদিত' : normalizedStatus === 'REJECTED' ? 'প্রত্যাখ্যাত' : 'অপেক্ষমাণ')
+
+    const confirmedAtStr =
+      normalizedStatus === 'PENDING'
+        ? '—'
+        : toDhakaDateKey(tr.reviewed_at || tr.updated_at || tr.transfer_date || tr.created_at) || '—'
+
+    rows.push({
+      depositNumber: depNo,
+      date: trDate,
+      managerName,
+      fromAccountName: fromAcc?.account_name || 'ম্যানেজার ক্যাশ ড্রয়ার',
+      toAccountName: toAcc?.account_name || 'Hostel Main Account (মেইন একাউন্ট)',
+      amount: Number(tr.amount) || 0,
+      paymentMethod: tr.reference ? `ট্রান্সফার (${tr.reference})` : 'ফান্ড ট্রান্সফার',
+      transactionRef: tr.reference || tr.remarks || '—',
+      status: normalizedStatus,
+      confirmedBy: confirmerName,
+      confirmedAt: confirmedAtStr,
+    })
+  }
+
+  return rows.sort((a, b) => b.date.localeCompare(a.date))
 }

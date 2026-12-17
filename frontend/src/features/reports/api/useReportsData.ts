@@ -10,6 +10,7 @@ import { getStoredReceipts } from '../../billing/api/useReceipts'
 import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
 import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 import {
+  buildOwnerDepositReportRows,
   computeReportsCashAndPnL,
   resolveApprovedReportExpenses,
   shiftDateByDays,
@@ -414,6 +415,33 @@ export function useReportsData(filters: ReportFilterState) {
         .gte('advance_date', startDate)
         .lte('advance_date', endDate)
 
+      // 10. Account Transfers Query (Manager Cash -> Main/Owner Account deposits via /finance/transfers)
+      const accountTransfersQuery = supabase
+        .from('account_transfers')
+        .select(`
+          id,
+          transfer_number,
+          from_account_id,
+          to_account_id,
+          amount,
+          transfer_date,
+          created_at,
+          reference,
+          remarks,
+          status,
+          created_by,
+          reviewed_by,
+          reviewed_at,
+          updated_at,
+          from_account:from_account_id(id, account_name, account_number, account_type, assigned_manager_id),
+          to_account:to_account_id(id, account_name, account_number, account_type),
+          creator:created_by(id, full_name),
+          reviewer:reviewed_by(id, full_name)
+        `)
+        .gte('transfer_date', `${widenedReceiptStart}T00:00:00Z`)
+        .lte('transfer_date', `${widenedReceiptEnd}T23:59:59Z`)
+        .order('transfer_date', { ascending: false })
+
       // Execute all in parallel
       const [
         receiptsRes,
@@ -427,6 +455,7 @@ export function useReportsData(filters: ReportFilterState) {
         boardersRes,
         profilesRes,
         staffAdvancesRes,
+        accountTransfersRes,
       ] = await Promise.all([
         receiptsQuery,
         expensesQuery,
@@ -439,6 +468,7 @@ export function useReportsData(filters: ReportFilterState) {
         boardersQuery,
         profilesQuery,
         staffAdvancesQuery,
+        accountTransfersQuery,
       ])
 
       let rawReceipts = (receiptsRes.data ?? []) as any[]
@@ -450,6 +480,7 @@ export function useReportsData(filters: ReportFilterState) {
       let rawHandovers = (handoversRes.data ?? []) as any[]
       let rawOwnerDeposits = (ownerDepositsRes.data ?? []) as any[]
       const rawStaffAdvances = (staffAdvancesRes?.data ?? []) as any[]
+      const rawAccountTransfers = (accountTransfersRes?.data ?? []) as any[]
 
       // Filter receipts strictly within [startDate, endDate] in Asia/Dhaka (+06:00)
       rawReceipts = rawReceipts.filter((r) => {
@@ -498,8 +529,12 @@ export function useReportsData(filters: ReportFilterState) {
       }
 
       // 3. Merge profiles from Supabase (for applicants or users registered via auth/profiles)
+      const profileNameMap = new Map<string, string>()
       if (profilesRes.data && Array.isArray(profilesRes.data)) {
         profilesRes.data.forEach((p: any) => {
+          if (p.id && p.full_name) {
+            profileNameMap.set(p.id, p.full_name)
+          }
           if (p.id && !boarderMap.has(p.id)) {
             const entry = {
               id: p.id,
@@ -876,27 +911,16 @@ export function useReportsData(filters: ReportFilterState) {
         })
 
       // =========================================================================
-      // Report 10: Owner Deposits Report
+      // Report 10: Owner Deposits Report (combines owner_deposits + Manager->Owner account_transfers)
       // =========================================================================
-      const ownerDeposits: OwnerDepositRow[] = rawOwnerDeposits.map((dep) => {
-        const mgr = extractSingle(dep.manager)
-        const fromAcc = extractSingle(dep.from_account)
-        const toAcc = extractSingle(dep.to_account)
-        const conf = extractSingle(dep.confirmer)
-
-        return {
-          depositNumber: dep.deposit_number,
-          date: dep.created_at?.slice(0, 10) || '—',
-          managerName: mgr?.full_name || 'ম্যানেজার',
-          fromAccountName: fromAcc?.account_name || 'Manager Cash Box',
-          toAccountName: toAcc?.account_name || 'Owner Main Vault',
-          amount: Number(dep.amount) || 0,
-          paymentMethod: dep.payment_method || 'CASH',
-          transactionRef: dep.transaction_reference || '—',
-          status: dep.status,
-          confirmedBy: conf?.full_name || '—',
-          confirmedAt: dep.confirmed_at?.slice(0, 16) || '—',
-        }
+      const ownerDeposits: OwnerDepositRow[] = buildOwnerDepositReportRows({
+        rawOwnerDeposits,
+        rawTransfers: rawAccountTransfers,
+        profileNameMap,
+        startDate,
+        endDate,
+        managerId: filters.managerId || undefined,
+        accountId: filters.accountId || undefined,
       })
 
       // =========================================================================
