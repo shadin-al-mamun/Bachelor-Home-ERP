@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { compressVoucherImage } from '@/utils/imageCompression'
 import { useAuthStore } from '@/app/store/useAuthStore'
+import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 import type {
   Expense,
   ExpenseCategory,
@@ -239,7 +240,7 @@ export const MOCK_FLATS: (Flat & { building: Building })[] = [
     building: {
       id: 'bld-1',
       building_code: 'BLD-01',
-      name: 'সানফ্লাওয়ার হোস্টেল (মেইন ক্যাম্পাস)',
+      name: 'ব্যাচেলর হোম (মেইন ক্যাম্পাস)',
       address: 'বাড়ি ৪২, রোড ১১, সেক্টর ৪, উত্তরা, ঢাকা',
       status: 'ACTIVE',
       created_at: '2026-01-01T00:00:00Z',
@@ -258,7 +259,7 @@ export const MOCK_FLATS: (Flat & { building: Building })[] = [
     building: {
       id: 'bld-1',
       building_code: 'BLD-01',
-      name: 'সানফ্লাওয়ার হোস্টেল (মেইন ক্যাম্পাস)',
+      name: 'ব্যাচেলর হোম (মেইন ক্যাম্পাস)',
       address: 'বাড়ি ৪২, রোড ১১, সেক্টর ৪, উত্তরা, ঢাকা',
       status: 'ACTIVE',
       created_at: '2026-01-01T00:00:00Z',
@@ -277,7 +278,7 @@ export const MOCK_FLATS: (Flat & { building: Building })[] = [
     building: {
       id: 'bld-1',
       building_code: 'BLD-01',
-      name: 'সানফ্লাওয়ার হোস্টেল (মেইন ক্যাম্পাস)',
+      name: 'ব্যাচেলর হোম (মেইন ক্যাম্পাস)',
       address: 'বাড়ি ৪২, রোড ১১, সেক্টর ৪, উত্তরা, ঢাকা',
       status: 'ACTIVE',
       created_at: '2026-01-01T00:00:00Z',
@@ -398,7 +399,7 @@ async function mergeSalaryExpenses(
           accountMap.get(adv.disbursed_from_account_id) ||
           'ম্যানেজার ক্যাশ ড্রয়ার',
         building_id: null,
-        building_name: 'সানফ্লাওয়ার হোস্টেল',
+        building_name: getHostelDisplayName(),
         flat_id: null,
         flat_name: 'হোস্টেল সাধারণ',
         expense_date: adv.advance_date || adv.created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
@@ -460,7 +461,7 @@ async function mergeSalaryExpenses(
             source_account_id: item.disbursed_from_account_id,
             source_account_name: accountMap.get(item.disbursed_from_account_id) || 'ক্যাশ হিসাব',
             building_id: null,
-            building_name: 'সানফ্লাওয়ার হোস্টেল',
+            building_name: getHostelDisplayName(),
             flat_id: null,
             flat_name: 'হোস্টেল সাধারণ',
             expense_date: item.disbursement_date?.slice(0, 10) || sheet.created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
@@ -889,7 +890,7 @@ export function useRecordExpenseMutation() {
           source_account_id: input.sourceAccountId,
           source_account_name: acc?.account_name || 'ক্যাশ ড্রয়ার',
           building_id: input.buildingId || flat?.building_id || null,
-          building_name: flat?.building?.name || 'সানফ্লাওয়ার হোস্টেল',
+          building_name: getHostelDisplayName(flat?.building?.name),
           flat_id: input.flatId || null,
           flat_name: flat?.name,
           flat_code: flat?.flat_code,

@@ -483,3 +483,21 @@ if (typeof window !== 'undefined') {
     }
   })
 }
+
+/**
+ * Resolves the real building/hostel display name, prioritizing authentic non-demo
+ * building names and falling back to the Hostel Settings brand name (never legacy demo seeds).
+ */
+export function getHostelDisplayName(explicitBuildingName?: string | null): string {
+  const raw = String(explicitBuildingName || '').trim()
+  const isLegacyDemo =
+    !raw ||
+    raw.includes('সানফ্লাওয়ার') ||
+    raw.includes('সানফ্লাওয়ার') ||
+    raw.toLowerCase().includes('sunflower')
+  if (!isLegacyDemo) {
+    return raw
+  }
+  const state = useBrandingStore.getState()
+  return state.orgName || state.shortName || 'ব্যাচেলর হোম'
+}

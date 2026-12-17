@@ -2,6 +2,7 @@ import type { BoarderWithRelations } from '@/features/boarders/api/useBoarders'
 import type { RoommateInfo, FlatAddressInfo } from '../components/TenantPoliceForm'
 import { toBengaliNumerals } from '../components/TenantPoliceForm'
 import { formatFloorBn } from '@/utils/floor'
+import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 
 /**
  * Calculates approximate age in Bengali numerals from birth date string (YYYY-MM-DD)
@@ -101,7 +102,7 @@ export function resolveFlatInfoForBoarder(
     .filter(Boolean)
     .join(' / ') || 'ফ্ল্যাট ৪এ (৪র্থ তলা)'
 
-  const buildingName = building?.name || 'সানফ্লাওয়ার হোস্টেল'
+  const buildingName = getHostelDisplayName(building?.name)
   const houseHolding = fallbackBuildingAddress || `${buildingName}, বাড়ি #৪২`
   const road = '৯ সাত্তার টাওয়ার'
   const area = 'শেরে বাংলা নগর'

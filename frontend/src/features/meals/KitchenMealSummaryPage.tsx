@@ -21,6 +21,7 @@ import { FlatBoarderBreakdownModal } from './components/FlatBoarderBreakdownModa
 import { StaffMealControlModal } from './components/StaffMealControlModal'
 import { StaffMealLeaveModal } from './components/StaffMealLeaveModal'
 import { formatFloorBn } from '@/utils/floor'
+import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 
 export const KitchenMealSummaryPage: React.FC = () => {
   const dhakaNow = getDhakaNow()
@@ -134,7 +135,7 @@ export const KitchenMealSummaryPage: React.FC = () => {
       <div className="hidden print:block border-b-2 border-black pb-3 text-black">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold">সানফ্লাওয়ার হোস্টেল • কিচেন মিল প্রিপারেশন শীট</h1>
+            <h1 className="text-2xl font-bold">{getHostelDisplayName()} • কিচেন মিল প্রিপারেশন শীট</h1>
             <p className="text-xs">তারিখ: {selectedDate} | প্রিন্টের সময়: {new Date().toLocaleTimeString('bn-BD')}</p>
           </div>
           <div className="text-right font-mono font-bold text-sm">

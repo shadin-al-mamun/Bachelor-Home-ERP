@@ -8,6 +8,7 @@ import { supabase, isSupabaseConfigured } from '../../../lib/supabaseClient'
 import { getStoredBoarders } from '../../boarders/api/useBoarders'
 import { getStoredReceipts } from '../../billing/api/useReceipts'
 import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
+import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 import {
   computeReportsCashAndPnL,
   resolveApprovedReportExpenses,
@@ -929,7 +930,7 @@ export function useReportsData(filters: ReportFilterState) {
         const catObj = extractSingle(exp.category)
 
         const current = flatExpenseMap.get(flatKey) || {
-          buildingName: b?.name || 'সানফ্লাওয়ার হোস্টেল',
+          buildingName: getHostelDisplayName(b?.name),
           flatName: f?.name || 'কমন হোস্টেল ব্যয়',
           flatCode: f?.flat_code || 'COMMON',
           utilityExpense: 0,

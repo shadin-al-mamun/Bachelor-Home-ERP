@@ -7,6 +7,7 @@ import type {
   ApprovalStatus,
 } from '@/types/database'
 import { useAuthStore } from '@/app/store/useAuthStore'
+import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 import {
   MOCK_ACCOUNTS,
   MOCK_FLATS,
@@ -516,7 +517,7 @@ export function useRecordIncomeMutation() {
           destination_account_id: input.destinationAccountId,
           destination_account_name: acc?.account_name || 'জমা একাউন্ট',
           building_id: input.buildingId || flat?.building_id || null,
-          building_name: flat?.building?.name || 'সানফ্লাওয়ার হোস্টেল',
+          building_name: getHostelDisplayName(flat?.building?.name),
           flat_id: input.flatId || null,
           flat_name: flat?.name,
           flat_code: flat?.flat_code,

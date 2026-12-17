@@ -9,6 +9,7 @@ import { BoarderLedgerReceiptsSection } from './components/BoarderLedgerReceipts
 import Badge from '@/components/common/Badge'
 import Button from '@/components/common/Button'
 import { formatDateBn, formatCurrencyBn } from '@/utils/date'
+import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 import {
   ArrowLeft,
   User,
@@ -525,7 +526,7 @@ export const BoarderDetailPage: React.FC = () => {
                     {alloc.seat.room?.flat?.name || 'ফ্ল্যাট ৪এ'}
                   </span>
                   <span className="text-slate-400 text-[11px]">
-                    {alloc.seat.room?.name} • {alloc.seat.room?.flat?.building?.name || 'সানফ্লাওয়ার হোস্টেল'}
+                    {alloc.seat.room?.name} • {getHostelDisplayName(alloc.seat.room?.flat?.building?.name)}
                   </span>
                 </div>
 
