@@ -166,6 +166,16 @@ export const ALL_REPORTS: ReportDefinition[] = [
     descriptionBn: 'ফ্ল্যাটভিত্তিক বর্ডারদের ১ থেকে ৩১ তারিখ পর্যন্ত সকাল (০.৫), দুপুর (১) ও রাত (১) মিল চালু/বন্ধের পূর্ণাঙ্গ গণনা ও সর্বমোট রেজিস্টার।',
     icon: 'UtensilsCrossed',
   },
+  // 14b. Date-Range Meal Summary
+  {
+    id: 'DATE_RANGE_MEAL_SUMMARY',
+    category: 'BOARDER_OPERATIONS',
+    titleEn: 'Date-Range Meal Summary',
+    titleBn: 'তারিখভিত্তিক মিল সারাংশ',
+    descriptionEn: 'Total breakfast (0.5), lunch (1), dinner (1), and guest meals consumed within any selected date range.',
+    descriptionBn: 'যেকোনো নির্ধারিত তারিখ থেকে তারিখ পর্যন্ত মোট কতটি সকাল, দুপুর, রাত ও গেস্ট মিল হলো তার সম্পূর্ণ হিসাব ও প্রিন্ট।',
+    icon: 'UtensilsCrossed',
+  },
   // 14. Boarder Ledger & Dues Aging Report
   {
     id: 'BOARDER_DUES_AGING',

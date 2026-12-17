@@ -26,6 +26,7 @@ export type ReportId =
   // Category 3: Boarder & Deposits
   | 'MONTHLY_COLLECTION_SHEET'
   | 'MONTHLY_MEAL_COUNT_SHEET'
+  | 'DATE_RANGE_MEAL_SUMMARY'
   | 'BOARDER_DUES_AGING'
   | 'SECURITY_DEPOSITS'
   // Category 4: Compliance & Audits
@@ -45,7 +46,7 @@ export interface ReportDefinition {
 export interface ReportFilterState {
   startDate: string
   endDate: string
-  quickPeriod: 'today' | 'this_week' | 'this_month' | 'last_month' | 'last_90_days' | 'this_year' | 'custom'
+  quickPeriod: 'today' | 'month_to_today' | 'this_week' | 'this_month' | 'last_month' | 'last_90_days' | 'this_year' | 'custom'
   buildingId: string
   flatId: string
   managerId: string
@@ -250,4 +251,21 @@ export interface ManagerComplianceRow {
   compliancePercentage: number
   varianceIncidentsCount: number
   totalNetVariance: number
+}
+
+export interface DateRangeMealSummaryRow {
+  boarderId: string
+  boarderName: string
+  boarderCode: string
+  flatName: string
+  seatName: string
+  activeDays: number
+  breakfastCount: number
+  lunchCount: number
+  dinnerCount: number
+  guestMeals: number
+  residentMeals: number
+  totalMeals: number
+  estimatedCost: number
+  isStaffFreeMeal: boolean
 }

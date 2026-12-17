@@ -211,14 +211,32 @@ describe('getReportExportData', () => {
           totalNetVariance: 0,
         },
       ],
+      dateRangeMealSummary: [
+        {
+          boarderId: 'bdr-1',
+          boarderName: 'Tanvir Ahmed',
+          boarderCode: 'BDR-001',
+          flatName: 'Flat 3A',
+          seatName: 'S-1',
+          activeDays: 17,
+          breakfastCount: 17,
+          lunchCount: 17,
+          dinnerCount: 17,
+          guestMeals: 2,
+          residentMeals: 42.5,
+          totalMeals: 44.5,
+          estimatedCost: 2414,
+          isStaffFreeMeal: false,
+        },
+      ],
     }
 
-    const core16Reports = ALL_REPORTS.filter(
+    const coreTabularReports = ALL_REPORTS.filter(
       (r) => r.id !== 'MONTHLY_COLLECTION_SHEET' && r.id !== 'MONTHLY_MEAL_COUNT_SHEET'
     )
-    expect(core16Reports).toHaveLength(16)
+    expect(coreTabularReports).toHaveLength(17)
 
-    core16Reports.forEach((reportDef) => {
+    coreTabularReports.forEach((reportDef) => {
       const result = getReportExportData(reportDef.id, mockData)
       expect(result).toBeDefined()
       expect(result.columns.length).toBeGreaterThan(0)

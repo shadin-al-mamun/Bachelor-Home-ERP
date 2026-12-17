@@ -5,6 +5,7 @@ import type {
   WeeklyIncomeExpenseRow,
   MonthlyOperatingStatementRow,
   OwnerDepositRow,
+  DateRangeMealSummaryRow,
 } from '../types'
 
 export interface ReportReceiptInput extends ReceiptClassificationInput {
@@ -562,4 +563,292 @@ export function buildOwnerDepositReportRows(params: {
   }
 
   return rows.sort((a, b) => b.date.localeCompare(a.date))
+}
+
+export interface ReportMealBoarderInput {
+  id: string
+  full_name?: string | null
+  boarder_code?: string | null
+  admission_date?: string | null
+  institution?: string | null
+  status?: string | null
+}
+
+export interface ReportMealAllocationInput {
+  id?: string
+  boarder_id?: string | null
+  start_date?: string | null
+  end_date?: string | null
+  status?: string | null
+  remarks?: string | null
+  boarder?: ReportMealBoarderInput | ReportMealBoarderInput[] | null
+  seat?: {
+    id?: string
+    seat_name?: string | null
+    room?: {
+      id?: string
+      flat?: {
+        id?: string
+        name?: string | null
+        building_id?: string | null
+        building?: { id?: string; name?: string | null } | Array<{ id?: string; name?: string | null }> | null
+      } | Array<{
+        id?: string
+        name?: string | null
+        building_id?: string | null
+        building?: { id?: string; name?: string | null } | Array<{ id?: string; name?: string | null }> | null
+      }> | null
+    } | Array<any> | null
+  } | Array<any> | null
+}
+
+export interface ReportMealSelectionInput {
+  boarder_id?: string | null
+  meal_date?: string | null
+  breakfast?: boolean | null
+  lunch?: boolean | null
+  dinner?: boolean | null
+}
+
+export interface ReportGuestMealInput {
+  boarder_id?: string | null
+  meal_date?: string | null
+  session?: string | null
+  guest_count?: number | string | null
+  status?: string | null
+}
+
+const STAFF_FREE_MEAL_KEYWORDS = ['কর্মচারী', 'স্টাফ', 'ফ্রি মিল']
+
+function hasStaffFreeMealKeyword(text: string | null | undefined): boolean {
+  if (!text) return false
+  return STAFF_FREE_MEAL_KEYWORDS.some((kw) => text.includes(kw))
+}
+
+/**
+ * Computes total meals consumed (Breakfast = 0.5, Lunch = 1.0, Dinner = 1.0, plus confirmed Guest meals)
+ * over any arbitrary [startDate, endDate] range under the Opt-Out meal policy.
+ */
+export function buildDateRangeMealSummaryRows(params: {
+  rawBoarders: ReportMealBoarderInput[]
+  rawAllocations: ReportMealAllocationInput[]
+  rawSelections: ReportMealSelectionInput[]
+  rawGuestBookings?: ReportGuestMealInput[]
+  mealSettings?: {
+    breakfast_enabled?: boolean | null
+    lunch_enabled?: boolean | null
+    dinner_enabled?: boolean | null
+  } | null
+  mealRate?: {
+    breakfast_rate?: number | string | null
+    lunch_rate?: number | string | null
+    dinner_rate?: number | string | null
+  } | null
+  startDate: string
+  endDate: string
+  buildingId?: string
+  flatId?: string
+}): DateRangeMealSummaryRow[] {
+  const {
+    rawBoarders,
+    rawAllocations,
+    rawSelections,
+    rawGuestBookings = [],
+    mealSettings,
+    mealRate,
+    startDate,
+    endDate,
+    buildingId,
+    flatId,
+  } = params
+
+  if (!startDate || !endDate || startDate > endDate) {
+    return []
+  }
+
+  const bEnabled = mealSettings?.breakfast_enabled ?? true
+  const lEnabled = mealSettings?.lunch_enabled ?? true
+  const dEnabled = mealSettings?.dinner_enabled ?? true
+
+  const bRate = Number(mealRate?.breakfast_rate ?? 26)
+  const lRate = Number(mealRate?.lunch_rate ?? 52)
+  const dRate = Number(mealRate?.dinner_rate ?? 52)
+
+  // Enumerate all calendar days in [startDate, endDate] safely (capped at 400 days)
+  const dateList: string[] = []
+  let cursor = startDate
+  for (let i = 0; i < 400 && cursor <= endDate; i++) {
+    dateList.push(cursor)
+    cursor = shiftDateByDays(cursor, 1)
+  }
+
+  const boarderMap = new Map<string, ReportMealBoarderInput>()
+  rawBoarders.forEach((b) => {
+    if (b?.id) boarderMap.set(b.id, b)
+  })
+
+  const allocsByBoarder = new Map<string, ReportMealAllocationInput[]>()
+  rawAllocations.forEach((alloc) => {
+    const embeddedBoarder = pickSingle(alloc.boarder)
+    const bId = alloc.boarder_id || embeddedBoarder?.id
+    if (!bId) return
+    if (embeddedBoarder && !boarderMap.has(bId)) {
+      boarderMap.set(bId, embeddedBoarder)
+    }
+    const list = allocsByBoarder.get(bId) || []
+    list.push(alloc)
+    allocsByBoarder.set(bId, list)
+  })
+
+  const selMap = new Map<string, ReportMealSelectionInput>()
+  rawSelections.forEach((sel) => {
+    if (!sel.boarder_id) return
+    const dKey = toDhakaDateKey(sel.meal_date)
+    if (!dKey || dKey < startDate || dKey > endDate) return
+    selMap.set(`${sel.boarder_id}_${dKey}`, sel)
+  })
+
+  const guestMap = new Map<string, ReportGuestMealInput[]>()
+  rawGuestBookings.forEach((gb) => {
+    if (!gb.boarder_id) return
+    if (String(gb.status || '').toUpperCase() !== 'CONFIRMED') return
+    const dKey = toDhakaDateKey(gb.meal_date)
+    if (!dKey || dKey < startDate || dKey > endDate) return
+    const list = guestMap.get(gb.boarder_id) || []
+    list.push(gb)
+    guestMap.set(gb.boarder_id, list)
+  })
+
+  const rows: DateRangeMealSummaryRow[] = []
+
+  for (const [boarderId, boarder] of boarderMap.entries()) {
+    if (String(boarder.status || '').toUpperCase() === 'REJECTED') continue
+
+    const allBoarderAllocs = allocsByBoarder.get(boarderId) || []
+    const eligibleAllocs = allBoarderAllocs.filter((alloc) => {
+      const allocStatus = String(alloc.status || '').toUpperCase()
+      if (allocStatus === 'ACTIVE') {
+        return String(boarder.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
+      }
+      return (
+        ['ENDED', 'TRANSFERRED', 'COMPLETED', 'CHECKED_OUT', 'RELEASED'].includes(allocStatus) &&
+        Boolean(alloc.end_date)
+      )
+    })
+
+    if (eligibleAllocs.length === 0) continue
+
+    // Resolve location and date window per eligible allocation
+    const parsedAllocs = eligibleAllocs.map((alloc) => {
+      const seat = pickSingle<any>(alloc.seat)
+      const room = pickSingle<any>(seat?.room)
+      const flat = pickSingle<any>(room?.flat)
+      const building = pickSingle<any>(flat?.building)
+      const allocFlatId = flat?.id || ''
+      const allocBuildingId = flat?.building_id || building?.id || ''
+      const allocStart = (alloc.start_date || boarder.admission_date || startDate).slice(0, 10)
+      const allocEnd = alloc.end_date ? alloc.end_date.slice(0, 10) : ''
+
+      return {
+        alloc,
+        flatId: allocFlatId,
+        buildingId: allocBuildingId,
+        flatName: flat?.name || 'অনির্ধারিত',
+        seatName: seat?.seat_name || 'সিট',
+        allocStart,
+        allocEnd,
+      }
+    })
+
+    const matchingAllocs = parsedAllocs.filter((item) => {
+      if (buildingId && item.buildingId !== buildingId) return false
+      if (flatId && item.flatId !== flatId) return false
+      return true
+    })
+
+    if (matchingAllocs.length === 0) continue
+
+    const displayAlloc =
+      matchingAllocs.find((a) => String(a.alloc.status || '').toUpperCase() === 'ACTIVE') ||
+      matchingAllocs[0]
+
+    let activeDays = 0
+    let resB = 0
+    let resL = 0
+    let resD = 0
+
+    for (const dStr of dateList) {
+      const covered = matchingAllocs.some(
+        (item) => dStr >= item.allocStart && (!item.allocEnd || dStr <= item.allocEnd)
+      )
+      if (!covered) continue
+
+      activeDays += 1
+      const sel = selMap.get(`${boarderId}_${dStr}`)
+      if (sel) {
+        if (sel.breakfast && bEnabled) resB += 1
+        if (sel.lunch && lEnabled) resL += 1
+        if (sel.dinner && dEnabled) resD += 1
+      } else {
+        if (bEnabled) resB += 1
+        if (lEnabled) resL += 1
+        if (dEnabled) resD += 1
+      }
+    }
+
+    let guestB = 0
+    let guestL = 0
+    let guestD = 0
+    const bdrGuests = guestMap.get(boarderId) || []
+    bdrGuests.forEach((gb) => {
+      const cnt = Number(gb.guest_count) || 1
+      const sess = String(gb.session || '').toUpperCase()
+      if (sess === 'BREAKFAST') guestB += cnt
+      else if (sess === 'LUNCH') guestL += cnt
+      else if (sess === 'DINNER') guestD += cnt
+    })
+
+    if (activeDays === 0 && guestB === 0 && guestL === 0 && guestD === 0) {
+      continue
+    }
+
+    const breakfastCount = resB + guestB
+    const lunchCount = resL + guestL
+    const dinnerCount = resD + guestD
+
+    const residentMeals = Math.round(((resB * 0.5) + resL + resD) * 10) / 10
+    const guestMeals = Math.round(((guestB * 0.5) + guestL + guestD) * 10) / 10
+    const totalMeals = Math.round((residentMeals + guestMeals) * 10) / 10
+
+    const isStaffFreeMeal =
+      hasStaffFreeMealKeyword(boarder.institution) ||
+      matchingAllocs.some((item) => hasStaffFreeMealKeyword(item.alloc.remarks))
+
+    const estimatedCost = isStaffFreeMeal
+      ? 0
+      : Math.round(((breakfastCount * bRate) + (lunchCount * lRate) + (dinnerCount * dRate)) * 100) / 100
+
+    rows.push({
+      boarderId,
+      boarderName: boarder.full_name || 'অজ্ঞাত বোর্ডার',
+      boarderCode: boarder.boarder_code || '—',
+      flatName: displayAlloc.flatName,
+      seatName: displayAlloc.seatName,
+      activeDays,
+      breakfastCount,
+      lunchCount,
+      dinnerCount,
+      guestMeals,
+      residentMeals,
+      totalMeals,
+      estimatedCost,
+      isStaffFreeMeal,
+    })
+  }
+
+  return rows.sort((a, b) => {
+    const flatCmp = a.flatName.localeCompare(b.flatName)
+    if (flatCmp !== 0) return flatCmp
+    return a.boarderName.localeCompare(b.boarderName)
+  })
 }

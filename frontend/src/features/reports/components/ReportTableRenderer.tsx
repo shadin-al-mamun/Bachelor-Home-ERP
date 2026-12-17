@@ -19,8 +19,10 @@ import type {
   SecurityDepositRow,
   ReceiptVoidAuditRow,
   ManagerComplianceRow,
+  DateRangeMealSummaryRow,
 } from '../types'
 import { formatBDT, formatDate } from '../../../lib/exportUtils'
+import { toDhakaDateKey } from '../utils/reportCalculations'
 
 interface ReportTableRendererProps {
   reportId: ReportId
@@ -1009,6 +1011,168 @@ export const ReportTableRenderer: React.FC<ReportTableRendererProps> = ({
         onFiltersChange={onFiltersChange}
         customExportRef={customExportRef}
       />
+    )
+  }
+
+  // 19. DATE_RANGE_MEAL_SUMMARY
+  if (reportId === 'DATE_RANGE_MEAL_SUMMARY') {
+    const rows = (data?.dateRangeMealSummary ?? []) as DateRangeMealSummaryRow[]
+    const sumBreakfast = rows.reduce((s, r) => s + r.breakfastCount, 0)
+    const sumLunch = rows.reduce((s, r) => s + r.lunchCount, 0)
+    const sumDinner = rows.reduce((s, r) => s + r.dinnerCount, 0)
+    const sumGuestMeals = Math.round(rows.reduce((s, r) => s + r.guestMeals, 0) * 10) / 10
+    const sumTotalMeals = Math.round(rows.reduce((s, r) => s + r.totalMeals, 0) * 10) / 10
+    const sumCost = Math.round(rows.reduce((s, r) => s + r.estimatedCost, 0) * 100) / 100
+
+    const todayDhaka = toDhakaDateKey(new Date().toISOString())
+    const includesFutureDays = Boolean(filters?.endDate && todayDhaka && filters.endDate > todayDhaka)
+
+    return (
+      <div className="space-y-4">
+        {/* Date Range Info & Future Projection Notice */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs">
+          <div className="text-slate-300 font-medium">
+            নির্বাচিত সময়সীমা:{' '}
+            <span className="font-mono font-bold text-amber-300">
+              {filters?.startDate || '—'}
+            </span>{' '}
+            থেকে{' '}
+            <span className="font-mono font-bold text-amber-300">
+              {filters?.endDate || '—'}
+            </span>{' '}
+            <span className="text-slate-400">({rows.length} জন আবাসিক সদস্য)</span>
+          </div>
+          {includesFutureDays && (
+            <span className="text-[11px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-lg">
+              নোট: ভবিষ্যতের তারিখ ({todayDhaka}-এর পর) Opt-Out নিয়মে সম্ভাব্য চালু ধরা হয়েছে।
+            </span>
+          )}
+        </div>
+
+        {/* Summary KPI Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="p-3.5 rounded-xl bg-slate-900/70 border border-amber-500/30">
+            <span className="text-[11px] font-semibold text-amber-400 block">সকালের নাস্তা (০.৫)</span>
+            <div className="text-xl font-extrabold font-mono text-amber-300 mt-1">
+              {sumBreakfast} <span className="text-[11px] font-normal text-slate-400">বার ({(sumBreakfast * 0.5).toFixed(1)} মিল)</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-900/70 border border-emerald-500/30">
+            <span className="text-[11px] font-semibold text-emerald-400 block">দুপুরের খাবার (১.০)</span>
+            <div className="text-xl font-extrabold font-mono text-emerald-300 mt-1">
+              {sumLunch} <span className="text-[11px] font-normal text-slate-400">টি</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-900/70 border border-indigo-500/30">
+            <span className="text-[11px] font-semibold text-indigo-400 block">রাতের খাবার (১.০)</span>
+            <div className="text-xl font-extrabold font-mono text-indigo-300 mt-1">
+              {sumDinner} <span className="text-[11px] font-normal text-slate-400">টি</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-900/70 border border-cyan-500/30">
+            <span className="text-[11px] font-semibold text-cyan-400 block">গেস্ট মিল (সম্মিলিত)</span>
+            <div className="text-xl font-extrabold font-mono text-cyan-300 mt-1">
+              {sumGuestMeals.toFixed(1)} <span className="text-[11px] font-normal text-slate-400">মিল</span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-gradient-to-br from-amber-950/50 via-slate-900 to-emerald-950/40 border-2 border-amber-500/50 col-span-2 sm:col-span-1">
+            <span className="text-[11px] font-bold text-amber-300 block">সর্বমোট মিল (Total)</span>
+            <div className="text-2xl font-black font-mono text-white mt-0.5">
+              {sumTotalMeals.toFixed(1)} <span className="text-xs font-normal text-amber-300">টি</span>
+            </div>
+            <span className="text-[10px] text-emerald-400 font-semibold block mt-0.5">
+              আনুমানিক বিল: {formatBDT(sumCost)}
+            </span>
+          </div>
+        </div>
+
+        {/* Detailed Boarder-wise Table */}
+        <div className="overflow-x-auto rounded-xl border border-slate-800">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-900/90 text-slate-300 font-semibold uppercase tracking-wider border-b border-slate-800">
+              <tr>
+                <th className="py-3 px-3 text-center w-10">ক্রম</th>
+                <th className="py-3 px-4">বর্ডার নাম ও কোড</th>
+                <th className="py-3 px-4">ফ্ল্যাট ও সিট</th>
+                <th className="py-3 px-3 text-center">সক্রিয় দিন</th>
+                <th className="py-3 px-3 text-center text-amber-400">নাস্তা (০.৫)</th>
+                <th className="py-3 px-3 text-center text-emerald-400">দুপুর (১.০)</th>
+                <th className="py-3 px-3 text-center text-indigo-400">রাত (১.০)</th>
+                <th className="py-3 px-3 text-center text-cyan-400">গেস্ট মিল</th>
+                <th className="py-3 px-4 text-right font-black text-white">মোট মিল</th>
+                <th className="py-3 px-4 text-right">আনুমানিক বিল</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60">
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="py-8 text-center text-slate-500">
+                    নির্বাচিত তারিখ ও ফিল্টারে কোনো মিল তথ্য পাওয়া যায়নি।
+                  </td>
+                </tr>
+              ) : (
+                rows.map((r, i) => (
+                  <tr key={r.boarderId || i} className={i % 2 === 0 ? 'bg-slate-900/30' : 'bg-slate-800/20'}>
+                    <td className="py-2.5 px-3 text-center text-slate-500 font-mono">{i + 1}</td>
+                    <td className="py-2.5 px-4">
+                      <div className="font-semibold text-slate-200 flex items-center gap-1.5 flex-wrap">
+                        <span>{r.boarderName}</span>
+                        {r.isStaffFreeMeal && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                            ফ্রি মিল (স্টাফ)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">{r.boarderCode}</div>
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-300">
+                      <span className="font-medium">{r.flatName}</span>
+                      <span className="text-slate-500 text-[10px] block">{r.seatName}</span>
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-slate-300">{r.activeDays}</td>
+                    <td className="py-2.5 px-3 text-center font-mono text-amber-300">{r.breakfastCount}</td>
+                    <td className="py-2.5 px-3 text-center font-mono text-emerald-300">{r.lunchCount}</td>
+                    <td className="py-2.5 px-3 text-center font-mono text-indigo-300">{r.dinnerCount}</td>
+                    <td className="py-2.5 px-3 text-center font-mono text-cyan-300">
+                      {r.guestMeals > 0 ? r.guestMeals.toFixed(1) : '—'}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-extrabold text-amber-300 text-sm">
+                      {r.totalMeals.toFixed(1)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-emerald-400">
+                      {r.isStaffFreeMeal ? '৳0 (ফ্রি)' : formatBDT(r.estimatedCost)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot className="bg-slate-900 font-bold border-t-2 border-slate-700 text-slate-200">
+                <tr>
+                  <td colSpan={3} className="py-3 px-4">
+                    সর্বমোট (GRAND TOTAL — {rows.length} জন)
+                  </td>
+                  <td className="py-3 px-3 text-center font-mono">—</td>
+                  <td className="py-3 px-3 text-center font-mono text-amber-300">{sumBreakfast}</td>
+                  <td className="py-3 px-3 text-center font-mono text-emerald-300">{sumLunch}</td>
+                  <td className="py-3 px-3 text-center font-mono text-indigo-300">{sumDinner}</td>
+                  <td className="py-3 px-3 text-center font-mono text-cyan-300">{sumGuestMeals.toFixed(1)}</td>
+                  <td className="py-3 px-4 text-right font-mono font-black text-amber-300 text-sm">
+                    {sumTotalMeals.toFixed(1)} টি
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono text-emerald-400 text-sm">
+                    {formatBDT(sumCost)}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </div>
     )
   }
 

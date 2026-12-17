@@ -10,6 +10,7 @@ import { getStoredReceipts } from '../../billing/api/useReceipts'
 import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
 import { getHostelDisplayName } from '@/app/store/useBrandingStore'
 import {
+  buildDateRangeMealSummaryRows,
   buildOwnerDepositReportRows,
   computeReportsCashAndPnL,
   resolveApprovedReportExpenses,
@@ -205,7 +206,7 @@ export function useReportsData(filters: ReportFilterState) {
       // Direct select on boarders and profiles prevents missing names due to PostgREST relationship quirks
       const boardersQuery = supabase
         .from('boarders')
-        .select('id, user_id, full_name, boarder_code, phone_number, status')
+        .select('id, user_id, full_name, boarder_code, phone_number, admission_date, institution, status')
 
       const profilesQuery = supabase
         .from('profiles')
@@ -330,8 +331,9 @@ export function useReportsData(filters: ReportFilterState) {
           start_date,
           end_date,
           status,
-          boarder:boarders(id, full_name, boarder_code, phone_number),
-          seat:seats(id, seat_name, room:rooms(id, flat:flats(id, name, building:buildings(id, name))))
+          remarks,
+          boarder:boarders(id, full_name, boarder_code, phone_number, admission_date, institution, status),
+          seat:seats(id, seat_name, room:rooms(id, flat:flats(id, name, building_id, building:buildings(id, name))))
         `)
 
       // 6. Manager Cash Sessions Query
@@ -442,6 +444,32 @@ export function useReportsData(filters: ReportFilterState) {
         .lte('transfer_date', `${widenedReceiptEnd}T23:59:59Z`)
         .order('transfer_date', { ascending: false })
 
+      // 11. Date-Range Meal Summary Queries (Selections, Guest Bookings, Settings, Active Rate)
+      const mealSelectionsQuery = supabase
+        .from('meal_selections')
+        .select('boarder_id, meal_date, breakfast, lunch, dinner')
+        .gte('meal_date', startDate)
+        .lte('meal_date', endDate)
+
+      const guestMealsQuery = supabase
+        .from('guest_meal_bookings')
+        .select('boarder_id, meal_date, session, guest_count, status')
+        .gte('meal_date', startDate)
+        .lte('meal_date', endDate)
+        .eq('status', 'CONFIRMED')
+
+      const mealSettingsQuery = supabase
+        .from('meal_settings')
+        .select('breakfast_enabled, lunch_enabled, dinner_enabled')
+        .limit(1)
+
+      const mealRatesQuery = supabase
+        .from('meal_rates')
+        .select('breakfast_rate, lunch_rate, dinner_rate, effective_from')
+        .lte('effective_from', endDate)
+        .order('effective_from', { ascending: false })
+        .limit(1)
+
       // Execute all in parallel
       const [
         receiptsRes,
@@ -456,6 +484,10 @@ export function useReportsData(filters: ReportFilterState) {
         profilesRes,
         staffAdvancesRes,
         accountTransfersRes,
+        mealSelectionsRes,
+        guestMealsRes,
+        mealSettingsRes,
+        mealRatesRes,
       ] = await Promise.all([
         receiptsQuery,
         expensesQuery,
@@ -469,6 +501,10 @@ export function useReportsData(filters: ReportFilterState) {
         profilesQuery,
         staffAdvancesQuery,
         accountTransfersQuery,
+        mealSelectionsQuery,
+        guestMealsQuery,
+        mealSettingsQuery,
+        mealRatesQuery,
       ])
 
       let rawReceipts = (receiptsRes.data ?? []) as any[]
@@ -1159,6 +1195,19 @@ export function useReportsData(filters: ReportFilterState) {
         (a, b) => b.totalReceiptsCollected - a.totalReceiptsCollected
       )
 
+      const dateRangeMealSummary = buildDateRangeMealSummaryRows({
+        rawBoarders: (boardersRes.data ?? []) as any[],
+        rawAllocations,
+        rawSelections: (mealSelectionsRes?.data ?? []) as any[],
+        rawGuestBookings: (guestMealsRes?.data ?? []) as any[],
+        mealSettings: mealSettingsRes?.data?.[0] ?? null,
+        mealRate: mealRatesRes?.data?.[0] ?? null,
+        startDate,
+        endDate,
+        buildingId: buildingId || undefined,
+        flatId: flatId || undefined,
+      })
+
       return {
         dailyIncomeExpense,
         weeklyIncomeExpense,
@@ -1176,6 +1225,7 @@ export function useReportsData(filters: ReportFilterState) {
         securityDeposits,
         receiptVoidAudit,
         managerCompliance,
+        dateRangeMealSummary,
       }
     },
   })

@@ -16,6 +16,7 @@ import type {
   SecurityDepositRow,
   ReceiptVoidAuditRow,
   ManagerComplianceRow,
+  DateRangeMealSummaryRow,
 } from './types'
 import type { ExportColumn } from '../../lib/exportUtils'
 
@@ -464,6 +465,48 @@ export function getReportExportData(reportId: ReportId, data: any): ReportExport
       { header: 'সর্বমোট', key: 'grandTotal', width: 14, align: 'center' },
     ]
     return { columns, rows: [] }
+  }
+
+  // 19. DATE_RANGE_MEAL_SUMMARY
+  if (reportId === 'DATE_RANGE_MEAL_SUMMARY') {
+    const rows = (data?.dateRangeMealSummary ?? []) as DateRangeMealSummaryRow[]
+    const sumBreakfast = rows.reduce((s, r) => s + r.breakfastCount, 0)
+    const sumLunch = rows.reduce((s, r) => s + r.lunchCount, 0)
+    const sumDinner = rows.reduce((s, r) => s + r.dinnerCount, 0)
+    const sumGuestMeals = Math.round(rows.reduce((s, r) => s + r.guestMeals, 0) * 10) / 10
+    const sumTotalMeals = Math.round(rows.reduce((s, r) => s + r.totalMeals, 0) * 10) / 10
+    const sumCost = Math.round(rows.reduce((s, r) => s + r.estimatedCost, 0) * 100) / 100
+
+    const columns: ExportColumn[] = [
+      { header: 'বর্ডার নাম / Boarder', key: 'boarderName', width: 24 },
+      { header: 'কোড / Code', key: 'boarderCode', width: 14 },
+      { header: 'ফ্ল্যাট ও সিট / Location', key: 'locationStr', width: 22 },
+      { header: 'দিন / Days', key: 'activeDays', width: 10, align: 'center' },
+      { header: 'নাস্তা (০.৫) / Breakfast', key: 'breakfastCount', width: 14, align: 'center' },
+      { header: 'দুপুর (১.০) / Lunch', key: 'lunchCount', width: 14, align: 'center' },
+      { header: 'রাত (১.০) / Dinner', key: 'dinnerCount', width: 14, align: 'center' },
+      { header: 'গেস্ট মিল / Guest', key: 'guestMeals', width: 14, align: 'center' },
+      { header: 'মোট মিল / Total Meals', key: 'totalMeals', width: 16, align: 'right' },
+      { header: 'আনুমানিক বিল / Est. Cost (৳)', key: 'estimatedCost', width: 18, isCurrency: true },
+    ]
+
+    const exportRows = rows.map((r) => ({
+      ...r,
+      boarderName: r.isStaffFreeMeal ? `${r.boarderName} (ফ্রি মিল)` : r.boarderName,
+      locationStr: `${r.flatName} - ${r.seatName}`,
+    }))
+
+    const summaryRow = {
+      boarderName: `সর্বমোট (${rows.length} জন)`,
+      breakfastCount: sumBreakfast,
+      lunchCount: sumLunch,
+      dinnerCount: sumDinner,
+      guestMeals: sumGuestMeals,
+      totalMeals: sumTotalMeals,
+      estimatedCost: sumCost,
+    }
+
+    return { columns, rows: exportRows as unknown as Record<string, unknown>[], summaryRow }
   }
 
   return { columns: [], rows: [] }

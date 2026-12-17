@@ -11,6 +11,7 @@ import {
   Printer,
   Activity,
   ChefHat,
+  FileBarChart2,
 } from 'lucide-react'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { isMealManagerRole, useMealSettings } from '../api/useMeals'
@@ -76,6 +77,14 @@ export const MealEngineTabs: React.FC<MealEngineTabsProps> = ({
       exact: false,
       description: 'মাসের মিল হিসাব ও চার্জ জেনারেট',
       badge: 'বিলিং',
+    },
+    {
+      to: '/reports?report=DATE_RANGE_MEAL_SUMMARY',
+      label: 'তারিখভিত্তিক মিল সারাংশ',
+      icon: <FileBarChart2 className="w-4 h-4 text-cyan-400" />,
+      exact: false,
+      description: 'যেকোনো তারিখ থেকে তারিখ পর্যন্ত মোট মিল হিসাব ও প্রিন্ট/PDF',
+      badge: 'রিপোর্ট',
     },
     {
       to: '/meals/audit',

@@ -27,6 +27,7 @@ import { useSystemBackup } from './api/useSystemBackup'
 import type { ReportId, ReportFilterState, CustomReportExportHandlers } from './types'
 import { ALL_REPORTS, REPORT_CATEGORIES } from './reportDefinitions'
 import { useReportsData } from './api/useReportsData'
+import { toDhakaDateKey } from './utils/reportCalculations'
 import { ReportFilterBar } from './components/ReportFilterBar'
 import { ReportTableRenderer } from './components/ReportTableRenderer'
 import { ExportActions } from './components/ExportActions'
@@ -72,7 +73,14 @@ export const ReportsHubPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { profile } = useAuthStore()
   const { generateFullBackup, isExporting: isBackupExporting } = useSystemBackup()
-  const [activeReportId, setActiveReportId] = useState<ReportId>('DAILY_INCOME_EXPENSE')
+  const todayDhaka = toDhakaDateKey(new Date().toISOString()) || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const reportParam = searchParams.get('report') as ReportId | null
+  const initialReportId: ReportId =
+    reportParam && ALL_REPORTS.some((r) => r.id === reportParam)
+      ? reportParam
+      : 'DAILY_INCOME_EXPENSE'
+
+  const [activeReportId, setActiveReportId] = useState<ReportId>(initialReportId)
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
   const [isExporting, setIsExporting] = useState(false)
@@ -90,8 +98,12 @@ export const ReportsHubPage: React.FC = () => {
     )
   })
 
-  // Synchronize modal state if url param changes
+  // Synchronize URL query parameters (?report=... or sheet modals)
   useEffect(() => {
+    const nextReport = searchParams.get('report') as ReportId | null
+    if (nextReport && ALL_REPORTS.some((r) => r.id === nextReport)) {
+      setActiveReportId(nextReport)
+    }
     if (
       searchParams.get('openMonthlySheet') === 'true' ||
       searchParams.get('openSheetModal') === 'true'
@@ -126,15 +138,43 @@ export const ReportsHubPage: React.FC = () => {
     }
   }
 
-  const [filters, setFilters] = useState<ReportFilterState>({
-    startDate: firstDay,
-    endDate: lastDay,
-    quickPeriod: 'this_month',
-    buildingId: '',
-    flatId: '',
-    managerId: '',
-    accountId: '',
+  const [filters, setFilters] = useState<ReportFilterState>(() => {
+    if (initialReportId === 'DATE_RANGE_MEAL_SUMMARY') {
+      return {
+        startDate: firstDay,
+        endDate: todayDhaka,
+        quickPeriod: 'month_to_today',
+        buildingId: '',
+        flatId: '',
+        managerId: '',
+        accountId: '',
+      }
+    }
+    return {
+      startDate: firstDay,
+      endDate: lastDay,
+      quickPeriod: 'this_month',
+      buildingId: '',
+      flatId: '',
+      managerId: '',
+      accountId: '',
+    }
   })
+
+  // Default Date-Range Meal Summary to month-start -> today when switching from unadjusted 'this_month'
+  useEffect(() => {
+    if (
+      activeReportId === 'DATE_RANGE_MEAL_SUMMARY' &&
+      filters.quickPeriod === 'this_month' &&
+      filters.endDate > todayDhaka
+    ) {
+      setFilters((prev) => ({
+        ...prev,
+        endDate: todayDhaka,
+        quickPeriod: 'month_to_today',
+      }))
+    }
+  }, [activeReportId, filters.quickPeriod, filters.endDate, todayDhaka])
 
   // Query reports data
   const { data, isLoading } = useReportsData(filters)

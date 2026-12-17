@@ -26,6 +26,9 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({ filters, onCha
     if (preset === 'today') {
       start = today
       end = today
+    } else if (preset === 'month_to_today') {
+      start = new Date(today.getFullYear(), today.getMonth(), 1)
+      end = today
     } else if (preset === 'this_week') {
       const dayOfWeek = today.getDay()
       const diff = (dayOfWeek + 6) % 7
@@ -72,6 +75,7 @@ export const ReportFilterBar: React.FC<ReportFilterBarProps> = ({ filters, onCha
           {(
             [
               { key: 'today', label: 'আজকে / Today' },
+              { key: 'month_to_today', label: '১ তারিখ → আজ / MTD' },
               { key: 'this_week', label: 'এই সপ্তাহ / Week' },
               { key: 'this_month', label: 'চলতি মাস / Month' },
               { key: 'last_month', label: 'গত মাস / Last Month' },
