@@ -264,6 +264,29 @@ export interface AccountTransfer {
   reviewer?: Profile | null
 }
 
+export interface AccountWithdrawal {
+  id: string
+  withdrawal_number: string
+  source_account_id: string
+  amount: number
+  withdrawal_date: string
+  payment_method: string
+  recipient_name?: string | null
+  reference?: string | null
+  reason: string
+  is_void: boolean
+  void_reason?: string | null
+  void_by?: string | null
+  void_at?: string | null
+  withdrawn_by: string
+  created_at: string
+  updated_at?: string
+  // Optional expanded relations
+  source_account?: FinancialAccount
+  actor?: Profile
+  void_user?: Profile | null
+}
+
 export interface BoarderCharge {
   id: string
   boarder_id: string

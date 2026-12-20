@@ -29,6 +29,12 @@ export interface AccountTransferLike {
   status?: string | null
 }
 
+export interface AccountWithdrawalLike {
+  source_account_id?: string | null
+  amount?: number | string | null
+  is_void?: boolean | null
+}
+
 /**
  * Computes an account's live cash balance from its opening balance and all
  * settled ledger inflows/outflows (cash receipts, other incomes, approved
@@ -43,8 +49,9 @@ export function computeSingleAccountLiveBalance(params: {
   incomes: AccountIncomeLike[]
   expenses: AccountExpenseLike[]
   transfers: AccountTransferLike[]
+  withdrawals?: AccountWithdrawalLike[]
 }): number {
-  const { account, receipts, incomes, expenses, transfers } = params
+  const { account, receipts, incomes, expenses, transfers, withdrawals = [] } = params
   const accId = account.id
   const openBal = Number(account.opening_balance) || 0
 
@@ -87,11 +94,19 @@ export function computeSingleAccountLiveBalance(params: {
     }
   }
 
+  let debitWithdrawals = 0
+  for (const w of withdrawals) {
+    if (w.source_account_id === accId && !w.is_void) {
+      hasActivity = true
+      debitWithdrawals += Number(w.amount) || 0
+    }
+  }
+
   if (!hasActivity) {
     return Number(account.current_balance) || 0
   }
 
   const totalCredits = openBal + creditReceipts + creditIncomes + creditTransfers
-  const totalDebits = debitExpenses + debitTransfers
+  const totalDebits = debitExpenses + debitTransfers + debitWithdrawals
   return Math.max(0, totalCredits - totalDebits)
 }

@@ -333,6 +333,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           profilesRes,
           advancesRes,
           payrollRes,
+          withdrawalsRes,
         ] = await Promise.all([
           rpcPromise,
           supabase.from('seats').select('id, status, room:rooms(flat_id)'),
@@ -363,6 +364,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           supabase.from('profiles').select('id, full_name, phone_number, role'),
           supabase.from('staff_advances').select('id, amount, disbursed_from_account_id, status, voucher_no, expense_id, advance_date, disbursed_by'),
           supabase.from('payroll_items').select('id, paid_amount, payment_status, disbursed_from_account_id, expense_id, disbursement_date, sheet:payroll_sheets(payroll_batch_no), staff:staff_members(full_name, staff_code)'),
+          supabase.from('account_withdrawals').select('id, source_account_id, amount, is_void').eq('is_void', false),
         ])
 
         let rpcKpis: any = null
@@ -682,6 +684,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         const allTransfers = ((transfersRes?.data || []) as any[]).filter(
           (t: any) => t.status !== 'PENDING' && t.status !== 'REJECTED'
         )
+        const allWithdrawals = (withdrawalsRes?.error ? [] : withdrawalsRes?.data || []) as any[]
         const allProfiles = (profilesRes?.data || []) as any[]
 
         const managerCashBreakdown: ManagerCashBreakdownItem[] = managerAccounts.map((a: any) => {
@@ -691,6 +694,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             incomes: cashLedgerIncomes,
             expenses: cashLedgerExpenses,
             transfers: allTransfers,
+            withdrawals: allWithdrawals,
           })
 
           // Background sync to database if drifted (Admin/Super Admin only)

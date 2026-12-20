@@ -470,6 +470,29 @@ export function useReportsData(filters: ReportFilterState) {
         .order('effective_from', { ascending: false })
         .limit(1)
 
+      // 12. Owner / Fund Withdrawals Query (non-expense outflows for Account Ledger)
+      let withdrawalsQuery = supabase
+        .from('account_withdrawals')
+        .select(`
+          id,
+          withdrawal_number,
+          source_account_id,
+          amount,
+          withdrawal_date,
+          payment_method,
+          recipient_name,
+          reference,
+          reason,
+          is_void,
+          source_account:source_account_id(id, account_name, account_type)
+        `)
+        .eq('is_void', false)
+        .gte('withdrawal_date', `${widenedReceiptStart}T00:00:00Z`)
+        .lte('withdrawal_date', `${widenedReceiptEnd}T23:59:59Z`)
+        .order('withdrawal_date', { ascending: false })
+
+      if (accountId) withdrawalsQuery = withdrawalsQuery.eq('source_account_id', accountId)
+
       // Execute all in parallel
       const [
         receiptsRes,
@@ -488,6 +511,7 @@ export function useReportsData(filters: ReportFilterState) {
         guestMealsRes,
         mealSettingsRes,
         mealRatesRes,
+        accountWithdrawalsRes,
       ] = await Promise.all([
         receiptsQuery,
         expensesQuery,
@@ -505,6 +529,7 @@ export function useReportsData(filters: ReportFilterState) {
         guestMealsQuery,
         mealSettingsQuery,
         mealRatesQuery,
+        withdrawalsQuery,
       ])
 
       let rawReceipts = (receiptsRes.data ?? []) as any[]
@@ -858,6 +883,26 @@ export function useReportsData(filters: ReportFilterState) {
           particulars: `Deposited to ${toAcc?.account_name || 'Owner'} (${dep.payment_method || 'CASH'})`,
           debit: 0,
           credit: Number(dep.amount) || 0,
+          runningBalance: 0,
+        })
+      })
+
+      const rawWithdrawals = (accountWithdrawalsRes?.error ? [] : accountWithdrawalsRes?.data ?? []) as any[]
+      rawWithdrawals.forEach((w) => {
+        if (w.is_void) return
+        const wDate = toDhakaDateKey(w.withdrawal_date)
+        if (!wDate || wDate < startDate || wDate > endDate) return
+        const srcAcc = extractSingle(w.source_account)
+
+        ledgerEntries.push({
+          date: wDate,
+          accountName: srcAcc?.account_name || 'Hostel Account',
+          accountType: srcAcc?.account_type || 'CASH_OWNER',
+          transactionType: 'Owner Withdrawal (তহবিল উত্তোলন)',
+          referenceNo: w.withdrawal_number || 'WDR-AUTO',
+          particulars: `${w.reason || 'তহবিল উত্তোলন'}${w.recipient_name ? ` — ${w.recipient_name}` : ''} (${w.payment_method || 'CASH'})`,
+          debit: 0,
+          credit: Number(w.amount) || 0,
           runningBalance: 0,
         })
       })

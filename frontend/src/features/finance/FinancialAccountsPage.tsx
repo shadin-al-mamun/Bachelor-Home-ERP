@@ -12,6 +12,8 @@ import {
   AlertCircle,
   Sparkles,
   UserCheck,
+  ArrowUpFromLine,
+  Trash2,
 } from 'lucide-react'
 import {
   useFinancialAccounts,
@@ -22,12 +24,15 @@ import {
   useUpdateFinancialAccountMutation,
   useIncomes,
   useAccountTransfers,
+  useAccountWithdrawals,
+  useVoidWithdrawalMutation,
 } from './api/useFinance'
 import { useExpenses } from '@/features/expenses/api/useExpenses'
 import { useReceipts } from '@/features/billing/api/useReceipts'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useUsersList } from '@/features/governance/api/useUserManagement'
 import { CreateFinancialAccountModal } from './components/CreateFinancialAccountModal'
+import { AddWithdrawalModal } from './components/AddWithdrawalModal'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { computeSingleAccountLiveBalance } from './utils/accountBalance'
 import type { FinancialAccount } from '@/types/database'
@@ -41,7 +46,7 @@ export interface LedgerEntry {
   date: string
   accountId: string
   accountName: string
-  type: 'OPENING' | 'RECEIPT' | 'INCOME' | 'EXPENSE' | 'TRANSFER_IN' | 'TRANSFER_OUT'
+  type: 'OPENING' | 'RECEIPT' | 'INCOME' | 'EXPENSE' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'WITHDRAWAL'
   typeLabel: string
   referenceNo: string
   description: string
@@ -146,6 +151,8 @@ export const FinancialAccountsPage: React.FC = () => {
   })
   const { data: incomes = [] } = useIncomes()
   const { data: transfers = [] } = useAccountTransfers()
+  const { data: withdrawals = [] } = useAccountWithdrawals()
+  const voidWithdrawalMutation = useVoidWithdrawalMutation()
   const { data: usersList = [] } = useUsersList()
 
   const managerUsers = useMemo(() => {
@@ -178,6 +185,7 @@ export const FinancialAccountsPage: React.FC = () => {
 
   // Modals
   const [isCreateAccountOpen, setIsCreateAccountOpen] = useState(false)
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<FinancialAccount | null>(null)
   const [openingBalanceAccount, setOpeningBalanceAccount] = useState<FinancialAccount | null>(null)
   const [newOpeningBalance, setNewOpeningBalance] = useState<string>('')
@@ -387,9 +395,30 @@ export const FinancialAccountsPage: React.FC = () => {
       }
     })
 
+    // 5. Owner / Fund Withdrawals (Debit — non-expense fund reduction)
+    withdrawals.forEach((w) => {
+      if (w.is_void) return
+      if (!visibleAccountIds.has(w.source_account_id)) return
+      list.push({
+        id: `wdr-${w.id}`,
+        date: w.withdrawal_date,
+        accountId: w.source_account_id,
+        accountName: w.source_account_name || 'অ্যাকাউন্ট',
+        type: 'WITHDRAWAL',
+        typeLabel: 'তহবিল উত্তোলন (উত্তোলন / Debit)',
+        referenceNo: w.withdrawal_number,
+        description: `${w.reason}${w.reference ? ` (${w.reference})` : ''}`,
+        actorLabel: 'উত্তোলনকারী / গ্রহণকারী',
+        actorName: w.recipient_name || resolveActor(w.withdrawn_by, w.actor_name, 'অ্যাডমিন'),
+        credit: 0,
+        debit: Number(w.amount) || 0,
+        runningBalance: 0,
+      })
+    })
+
     // Sort Chronologically (oldest to newest)
     return list.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-  }, [visibleAccounts, visibleAccountIds, receipts, incomes, expenses, transfers, userNameMap])
+  }, [visibleAccounts, visibleAccountIds, receipts, incomes, expenses, transfers, withdrawals, userNameMap])
 
   // Helper to compute live effective balance for an account from shared ledger rules
   const getAccountEffectiveBalance = useMemo(() => {
@@ -400,9 +429,29 @@ export const FinancialAccountsPage: React.FC = () => {
         incomes,
         expenses,
         transfers,
+        withdrawals,
       })
     }
-  }, [receipts, incomes, expenses, transfers])
+  }, [receipts, incomes, expenses, transfers, withdrawals])
+
+  const liveBalanceMap = useMemo(() => {
+    const map = new Map<string, number>()
+    visibleAccounts.forEach((acc) => {
+      map.set(acc.id, getAccountEffectiveBalance(acc))
+    })
+    return map
+  }, [visibleAccounts, getAccountEffectiveBalance])
+
+  const handleVoidWithdrawal = async (withdrawalId: string, withdrawalNo: string) => {
+    if (!window.confirm(`আপনি কি নিশ্চিতভাবে উত্তোলন ভাউচার (${withdrawalNo}) বাতিল করতে চান? এতে অ্যাকাউন্টের টাকা ফেরত যুক্ত হবে।`)) {
+      return
+    }
+    try {
+      await voidWithdrawalMutation.mutateAsync({ withdrawalId })
+    } catch (err: any) {
+      alert(err?.message || 'উত্তোলন বাতিল করতে ব্যর্থ হয়েছে।')
+    }
+  }
 
   // Total Balance across visible accounts
   const totalHostelFunds = useMemo(() => {
@@ -460,6 +509,18 @@ export const FinancialAccountsPage: React.FC = () => {
             <ArrowRightLeft className="w-4 h-4 text-indigo-400" />
             <span>টাকা ট্রান্সফার</span>
           </Link>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsWithdrawModalOpen(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-amber-300 font-bold text-xs flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+              title="খরচ ছাড়াই মালিকানাধীন বা তহবিল উত্তোলন হিসেবে অ্যাকাউন্ট থেকে টাকা উত্তোলন করুন"
+            >
+              <ArrowUpFromLine className="w-4 h-4 text-amber-400" />
+              <span>টাকা উত্তোলন</span>
+            </button>
+          )}
 
           {isAdmin && (
             <button
@@ -845,6 +906,90 @@ export const FinancialAccountsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Owner / Fund Withdrawals History Section (Visible for Admin/SuperAdmin when withdrawals exist) */}
+      {isAdmin && withdrawals.length > 0 && (
+        <div className="p-6 rounded-3xl bg-slate-900/80 border border-amber-500/25 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+            <div>
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <ArrowUpFromLine className="w-4 h-4 text-amber-400" />
+                <span>তহবিল উত্তোলনের ইতিহাস (Owner Withdrawals — খরচ বহির্ভূত)</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                এসব লেনদেন অ্যাকাউন্ট ব্যালেন্স ও মোট তহবিল থেকে বাদ গেছে, কিন্তু মাসিক খরচ বা লাভ-ক্ষতি (P&amp;L) হিসাবে গণ্য হয়নি।
+              </p>
+            </div>
+            <div className="px-3.5 py-2 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs">
+              <span className="text-slate-400">মোট উত্তোলন: </span>
+              <strong className="font-mono text-amber-300 text-sm">
+                {formatCurrencyBn(
+                  withdrawals
+                    .filter((w) => !w.is_void)
+                    .reduce((s, w) => s + (Number(w.amount) || 0), 0)
+                )}
+              </strong>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950/60">
+            <table className="w-full min-w-[780px] text-left text-xs">
+              <thead className="bg-slate-950/80 text-slate-400 font-semibold border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 px-3">তারিখ</th>
+                  <th className="py-2.5 px-3">ভাউচার নং</th>
+                  <th className="py-2.5 px-3">উৎস অ্যাকাউন্ট</th>
+                  <th className="py-2.5 px-3">কারণ ও রেফারেন্স</th>
+                  <th className="py-2.5 px-3">গ্রহণকারী</th>
+                  <th className="py-2.5 px-3 text-right">পরিমাণ (৳)</th>
+                  <th className="py-2.5 px-3 text-center">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {withdrawals.slice(0, 20).map((w) => (
+                  <tr key={w.id} className="hover:bg-slate-800/30">
+                    <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+                      {formatDateBn(w.withdrawal_date)}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-amber-300 whitespace-nowrap">
+                      {w.withdrawal_number}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-200 font-medium whitespace-nowrap">
+                      {w.source_account_name}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-300">
+                      <span className="block">{w.reason}</span>
+                      {(w.reference || w.payment_method) && (
+                        <span className="text-[10px] text-slate-500">
+                          {w.payment_method}{w.reference ? ` • ${w.reference}` : ''}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                      {w.recipient_name || w.actor_name}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-400 whitespace-nowrap">
+                      -{formatCurrencyBn(w.amount)}
+                    </td>
+                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => handleVoidWithdrawal(w.id, w.withdrawal_number)}
+                        disabled={voidWithdrawalMutation.isPending}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-40"
+                        title="ভুল এন্ট্রি হলে উত্তোলন বাতিল করে অ্যাকাউন্টে টাকা ফেরত দিন"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>বাতিল</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Opening Balance Modal */}
       {openingBalanceAccount && (
         <Modal
@@ -931,6 +1076,15 @@ export const FinancialAccountsPage: React.FC = () => {
         isOpen={isCreateAccountOpen}
         onClose={() => setIsCreateAccountOpen(false)}
         accountToEdit={editingAccount}
+      />
+
+      {/* Owner / Fund Withdrawal Modal */}
+      <AddWithdrawalModal
+        isOpen={isWithdrawModalOpen}
+        onClose={() => setIsWithdrawModalOpen(false)}
+        accounts={visibleAccounts}
+        liveBalanceMap={liveBalanceMap}
+        defaultSourceAccountId={selectedAccountId !== 'ALL' ? selectedAccountId : undefined}
       />
     </div>
   )

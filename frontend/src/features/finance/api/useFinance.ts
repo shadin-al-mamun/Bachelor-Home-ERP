@@ -4,6 +4,7 @@ import type {
   Income,
   IncomeCategory,
   AccountTransfer,
+  AccountWithdrawal,
   ApprovalStatus,
 } from '@/types/database'
 import { useAuthStore } from '@/app/store/useAuthStore'
@@ -38,6 +39,33 @@ export interface ExtendedAccountTransfer extends AccountTransfer {
   creator_name: string
   status: ApprovalStatus
   reviewer_name?: string | null
+}
+
+export interface ExtendedAccountWithdrawal extends AccountWithdrawal {
+  source_account_name: string
+  actor_name: string
+  void_user_name?: string | null
+}
+
+export interface WithdrawalFilters {
+  searchQuery?: string
+  sourceAccountId?: string
+  includeVoid?: boolean
+}
+
+export interface RecordWithdrawalInput {
+  sourceAccountId: string
+  amount: number
+  withdrawalDate?: string
+  paymentMethod?: 'CASH' | 'BANK_TRANSFER' | 'MFS'
+  recipientName?: string | null
+  reference?: string | null
+  reason: string
+}
+
+export interface VoidWithdrawalInput {
+  withdrawalId: string
+  voidReason?: string
 }
 
 export interface IncomeFilters {
@@ -169,6 +197,8 @@ export function saveStoredIncomeCategory(category: IncomeCategory) {
 let MOCK_INCOMES: ExtendedIncome[] = []
 
 let MOCK_TRANSFERS: ExtendedAccountTransfer[] = []
+
+let MOCK_WITHDRAWALS: ExtendedAccountWithdrawal[] = []
 
 
 // ==============================================================================
@@ -927,6 +957,210 @@ export function useUpdateFinancialAccountMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
+    },
+  })
+}
+
+// ==============================================================================
+// Account Withdrawals (Owner Drawings — Non-Expense Fund Reduction)
+// ==============================================================================
+
+export function useAccountWithdrawals(
+  filters?: WithdrawalFilters,
+  options?: { enabled?: boolean }
+) {
+  return useQuery({
+    queryKey: ['account-withdrawals', filters],
+    enabled: options?.enabled ?? true,
+    queryFn: async (): Promise<ExtendedAccountWithdrawal[]> => {
+      if (!isSupabaseConfigured) {
+        let list = [...MOCK_WITHDRAWALS]
+        if (!filters?.includeVoid) {
+          list = list.filter((w) => !w.is_void)
+        }
+        if (filters?.sourceAccountId && filters.sourceAccountId !== 'ALL') {
+          list = list.filter((w) => w.source_account_id === filters.sourceAccountId)
+        }
+        if (filters?.searchQuery?.trim()) {
+          const q = filters.searchQuery.toLowerCase().trim()
+          list = list.filter(
+            (w) =>
+              w.withdrawal_number.toLowerCase().includes(q) ||
+              w.reason.toLowerCase().includes(q) ||
+              (w.recipient_name || '').toLowerCase().includes(q) ||
+              w.source_account_name.toLowerCase().includes(q)
+          )
+        }
+        return list.sort(
+          (a, b) => new Date(b.withdrawal_date).getTime() - new Date(a.withdrawal_date).getTime()
+        )
+      }
+
+      let query = supabase
+        .from('account_withdrawals')
+        .select(`
+          *,
+          source_account:source_account_id ( id, account_name ),
+          actor:withdrawn_by ( full_name ),
+          void_user:void_by ( full_name )
+        `)
+        .order('withdrawal_date', { ascending: false })
+
+      if (!filters?.includeVoid) {
+        query = query.eq('is_void', false)
+      }
+      if (filters?.sourceAccountId && filters.sourceAccountId !== 'ALL') {
+        query = query.eq('source_account_id', filters.sourceAccountId)
+      }
+      if (filters?.searchQuery?.trim()) {
+        const q = filters.searchQuery.trim()
+        query = query.or(
+          `withdrawal_number.ilike.%${q}%,reason.ilike.%${q}%,recipient_name.ilike.%${q}%,reference.ilike.%${q}%`
+        )
+      }
+
+      const { data, error } = await query
+      if (error) {
+        const msg = String(error.message || '').toLowerCase()
+        if (error.code === '42P01' || msg.includes('does not exist') || msg.includes('schema cache')) {
+          return []
+        }
+        throw new Error(error.message)
+      }
+
+      return (data || []).map((row: any) => ({
+        ...row,
+        is_void: Boolean(row.is_void),
+        source_account_name: row.source_account?.account_name || 'অ্যাকাউন্ট',
+        actor_name: row.actor?.full_name || 'অ্যাডমিন',
+        void_user_name: row.void_user?.full_name || null,
+      }))
+    },
+  })
+}
+
+export function useRecordWithdrawalMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: RecordWithdrawalInput) => {
+      if (!isSupabaseConfigured) {
+        const allAccounts = getStoredFinancialAccounts()
+        const acc =
+          allAccounts.find((a) => a.id === input.sourceAccountId) ||
+          MOCK_ACCOUNTS.find((a) => a.id === input.sourceAccountId)
+
+        if (!acc) {
+          throw new Error('নির্বাচিত অ্যাকাউন্ট পাওয়া যায়নি।')
+        }
+        if (input.amount <= 0) {
+          throw new Error('উত্তোলনের পরিমাণ অবশ্যই ০ টাকার বেশি হতে হবে।')
+        }
+
+        const wdrNo = `WDR-${Math.floor(1000 + MOCK_WITHDRAWALS.length + 1).toString().padStart(6, '0')}`
+        const currentUser = useAuthStore.getState().profile
+        const newWdr: ExtendedAccountWithdrawal = {
+          id: `wdr-${Date.now()}`,
+          withdrawal_number: wdrNo,
+          source_account_id: input.sourceAccountId,
+          source_account_name: acc.account_name,
+          amount: input.amount,
+          withdrawal_date: input.withdrawalDate || new Date().toISOString(),
+          payment_method: input.paymentMethod || 'CASH',
+          recipient_name: input.recipientName?.trim() || currentUser?.full_name || 'মালিক / অ্যাডমিন',
+          reference: input.reference?.trim() || null,
+          reason: input.reason.trim(),
+          is_void: false,
+          withdrawn_by: currentUser?.id || 'admin-1',
+          actor_name: currentUser?.full_name || 'অ্যাডমিন',
+          created_at: new Date().toISOString(),
+        }
+
+        acc.current_balance = Math.max(0, (Number(acc.current_balance) || 0) - input.amount)
+        saveStoredFinancialAccounts(allAccounts)
+        MOCK_WITHDRAWALS = [newWdr, ...MOCK_WITHDRAWALS]
+
+        return {
+          success: true,
+          withdrawal_number: wdrNo,
+          withdrawal: newWdr,
+        }
+      }
+
+      const { data, error } = await supabase.rpc('fn_record_account_withdrawal', {
+        p_source_account_id: input.sourceAccountId,
+        p_amount: input.amount,
+        p_withdrawal_date: input.withdrawalDate || new Date().toISOString(),
+        p_payment_method: input.paymentMethod || 'CASH',
+        p_recipient_name: input.recipientName?.trim() || null,
+        p_reference: input.reference?.trim() || null,
+        p_reason: input.reason.trim(),
+      })
+
+      if (error) {
+        const msg = String(error.message || '')
+        if (error.code === 'PGRST202' || msg.toLowerCase().includes('could not find the function')) {
+          throw new Error(
+            'ডেটাবেজ ফাংশন (fn_record_account_withdrawal) এখনো সেটআপ করা হয়নি। Supabase SQL Editor-এ 20261220000001_create_account_withdrawals.sql রান করুন।'
+          )
+        }
+        throw new Error(msg || 'টাকা উত্তোলন সংরক্ষণ করতে ব্যর্থ হয়েছে।')
+      }
+
+      return data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account-withdrawals'] })
+      queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard-kpis'] })
+      queryClient.invalidateQueries({ queryKey: ['reports-data'] })
+    },
+  })
+}
+
+export function useVoidWithdrawalMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (input: VoidWithdrawalInput) => {
+      if (!isSupabaseConfigured) {
+        const target = MOCK_WITHDRAWALS.find((w) => w.id === input.withdrawalId)
+        if (!target || target.is_void) {
+          throw new Error('উত্তোলন রেকর্ডটি পাওয়া যায়নি বা ইতিমধ্যে বাতিল।')
+        }
+        target.is_void = true
+        target.void_reason = input.voidReason?.trim() || 'ভুল এন্ট্রি বাতিল'
+        target.void_at = new Date().toISOString()
+
+        const allAccounts = getStoredFinancialAccounts()
+        const acc =
+          allAccounts.find((a) => a.id === target.source_account_id) ||
+          MOCK_ACCOUNTS.find((a) => a.id === target.source_account_id)
+        if (acc) {
+          acc.current_balance = (Number(acc.current_balance) || 0) + Number(target.amount)
+          saveStoredFinancialAccounts(allAccounts)
+        }
+        return { success: true }
+      }
+
+      const { data, error } = await supabase.rpc('fn_void_account_withdrawal', {
+        p_withdrawal_id: input.withdrawalId,
+        p_void_reason: input.voidReason?.trim() || 'ভুল এন্ট্রি বাতিল',
+      })
+
+      if (error) {
+        throw new Error(error.message || 'উত্তোলন বাতিল করতে ব্যর্থ হয়েছে।')
+      }
+
+      return data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['account-withdrawals'] })
+      queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['owner-dashboard-kpis'] })
+      queryClient.invalidateQueries({ queryKey: ['reports-data'] })
     },
   })
 }
