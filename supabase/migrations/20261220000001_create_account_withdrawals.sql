@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.account_withdrawals (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('Asia/Dhaka', now())
 );
 
+DROP TRIGGER IF EXISTS set_account_withdrawals_updated_at ON public.account_withdrawals;
 CREATE TRIGGER set_account_withdrawals_updated_at
 BEFORE UPDATE ON public.account_withdrawals
 FOR EACH ROW
@@ -45,10 +46,9 @@ ALTER TABLE public.account_withdrawals ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS account_withdrawals_select ON public.account_withdrawals;
 CREATE POLICY account_withdrawals_select ON public.account_withdrawals
-FOR SELECT USING (
+FOR SELECT TO authenticated USING (
     public.is_admin_or_owner()
-    OR public.has_role('ACCOUNTANT')
-    OR public.has_role('AUDITOR')
+    OR public.current_user_role() IN ('SUPER_ADMIN', 'ADMIN', 'ACCOUNTANT', 'AUDITOR')
     OR EXISTS (
         SELECT 1
         FROM public.financial_accounts fa
@@ -59,16 +59,16 @@ FOR SELECT USING (
 
 DROP POLICY IF EXISTS account_withdrawals_insert ON public.account_withdrawals;
 CREATE POLICY account_withdrawals_insert ON public.account_withdrawals
-FOR INSERT WITH CHECK (public.is_admin_or_owner());
+FOR INSERT TO authenticated WITH CHECK (public.is_admin_or_owner());
 
 DROP POLICY IF EXISTS account_withdrawals_update ON public.account_withdrawals;
 CREATE POLICY account_withdrawals_update ON public.account_withdrawals
-FOR UPDATE USING (public.is_admin_or_owner())
+FOR UPDATE TO authenticated USING (public.is_admin_or_owner())
 WITH CHECK (public.is_admin_or_owner());
 
 DROP POLICY IF EXISTS account_withdrawals_delete ON public.account_withdrawals;
 CREATE POLICY account_withdrawals_delete ON public.account_withdrawals
-FOR DELETE USING (public.is_admin_or_owner());
+FOR DELETE TO authenticated USING (public.is_admin_or_owner());
 
 -- Record Owner / Fund Withdrawal atomically
 CREATE OR REPLACE FUNCTION public.fn_record_account_withdrawal(
