@@ -66,15 +66,25 @@ export function useAllocateSeatMutation() {
           profileRow = foundProf
 
           if (profileRow) {
-            // Check by email or phone in boarders to avoid duplicate row
+            // Check by email or phone (including trailing 10 digits) in boarders to avoid duplicate row
+            const rawDigits = String(profileRow.phone_number || '').replace(/\D/g, '')
+            const trailing10 = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits
             const orFilters = [
               profileRow.email ? `email.eq.${profileRow.email}` : null,
               profileRow.phone_number ? `phone_number.eq.${profileRow.phone_number}` : null,
+              trailing10.length === 10 ? `phone_number.ilike.%${trailing10}%` : null,
             ].filter(Boolean).join(',')
 
             let bdrMatch: any = null
             if (orFilters) {
-              const res = await supabase.from('boarders').select('id, status, user_id').or(orFilters).maybeSingle()
+              const res = await supabase
+                .from('boarders')
+                .select('id, status, user_id')
+                .neq('status', 'REJECTED')
+                .or(orFilters)
+                .order('created_at', { ascending: true })
+                .limit(1)
+                .maybeSingle()
               bdrMatch = res.data
             }
 

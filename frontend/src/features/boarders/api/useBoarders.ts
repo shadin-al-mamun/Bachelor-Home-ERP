@@ -5,6 +5,11 @@ import { useAuthStore } from '@/app/store/useAuthStore'
 import { filterBoardersForManager } from '@/utils/managerScoping'
 import { getDhakaTodayStr } from '@/utils/date'
 import { reconcileBoarderChargesAndLedger } from '@/utils/receiptClassification'
+import {
+  normalizePhoneTrailing10,
+  resolveStrictAllocationsForBoarder,
+  deduplicateBoarderRows,
+} from '@/utils/boarderDeduplication'
 
 export interface BoarderWithRelations extends Boarder {
   active_allocation?: {
@@ -931,6 +936,72 @@ export async function createBoarderApplication(input: CreateBoarderInput): Promi
         console.warn('submit_boarder_application RPC error, trying direct insert:', rpcError.message)
       }
 
+      // Check for existing non-rejected boarder by user_id or trailing 10 digits before direct insert
+      const normPhone = normalizePhoneTrailing10(input.phone_number)
+      let existingMatch: any = null
+      try {
+        const { data: candidates } = await supabase
+          .from('boarders')
+          .select('*')
+          .neq('status', 'REJECTED')
+          .or(
+            [
+              validUserId ? `user_id.eq.${validUserId}` : null,
+              normPhone.length === 10 ? `phone_number.ilike.%${normPhone}%` : null,
+            ]
+              .filter(Boolean)
+              .join(',') || 'id.is.null'
+          )
+
+        existingMatch = (candidates || []).find(
+          (c: any) =>
+            (validUserId && c.user_id === validUserId) ||
+            (normPhone.length === 10 && normalizePhoneTrailing10(c.phone_number) === normPhone)
+        )
+      } catch {
+        // Proceed cleanly
+      }
+
+      if (existingMatch) {
+        if (
+          existingMatch.status === 'ACTIVE' &&
+          existingMatch.user_id &&
+          (!validUserId || validUserId !== existingMatch.user_id)
+        ) {
+          throw new Error(
+            `এই মোবাইল নম্বর (${input.phone_number}) দিয়ে ইতিমধ্যে একজন সক্রিয় বোর্ডার নিবন্ধিত আছেন। ডুপ্লিকেট আবেদন করা যাবে না।`
+          )
+        }
+
+        const enrichedPayload: Record<string, any> = {
+          user_id: existingMatch.user_id || validUserId || null,
+          full_name: input.full_name?.trim() || existingMatch.full_name,
+          email: input.email || existingMatch.email || null,
+          photo_url: input.photo_url || existingMatch.photo_url || null,
+          nid_passport_number: input.nid_passport_number || existingMatch.nid_passport_number || null,
+          nid_document_url: input.nid_document_url || existingMatch.nid_document_url || null,
+          institution: input.institution || existingMatch.institution || null,
+          department: input.department || existingMatch.department || null,
+          student_id: input.student_id || existingMatch.student_id || null,
+          session: input.session || existingMatch.session || null,
+          present_address: input.present_address || existingMatch.present_address || null,
+          permanent_address: input.permanent_address || existingMatch.permanent_address,
+          updated_at: new Date().toISOString(),
+        }
+        const { data: updatedExisting, error: updateExistingErr } = await supabase
+          .from('boarders')
+          .update(enrichedPayload)
+          .eq('id', existingMatch.id)
+          .select()
+          .single()
+
+        if (!updateExistingErr && updatedExisting) {
+          const merged = { ...newBoarder, ...updatedExisting }
+          saveStoredBoarders([merged, ...getStoredBoarders().filter((b) => b.id !== merged.id)])
+          return merged
+        }
+      }
+
       // Fallback: Direct table insert with guaranteed core schema fields
       const insertData: Record<string, any> = {
         boarder_code: boarderCode,
@@ -1063,17 +1134,7 @@ export function useBoarders(filters?: BoarderFilters) {
         return result
       }
 
-      // Helper to convert Bengali digits (০-৯) to English (0-9) and extract clean trailing 10 digits
-      const cleanPhone = (phone?: string | null) => {
-        if (!phone) return ''
-        const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
-        let s = String(phone)
-        for (let i = 0; i < 10; i++) {
-          s = s.replaceAll(bn[i], String(i))
-        }
-        const digits = s.replace(/\D/g, '')
-        return digits.length >= 10 ? digits.slice(-10) : digits
-      }
+      const cleanPhone = normalizePhoneTrailing10
 
       const today = getDhakaTodayStr()
       const BOARDER_LIST_SELECT =
@@ -1368,8 +1429,6 @@ export function useBoarders(filters?: BoarderFilters) {
 
       const allocsByBoarderId = new Map<string, any[]>()
       const allocsByUserId = new Map<string, any[]>()
-      const allocsByPhone = new Map<string, any[]>()
-      const allocsByName = new Map<string, any[]>()
 
       directAllocs.forEach((a: any) => {
         const bId = a.boarder_id || a.boarder?.id
@@ -1382,27 +1441,15 @@ export function useBoarders(filters?: BoarderFilters) {
           if (!allocsByUserId.has(uId)) allocsByUserId.set(uId, [])
           allocsByUserId.get(uId)!.push(a)
         }
-        const bPhone = cleanPhone(a.boarder?.phone_number)
-        if (bPhone) {
-          if (!allocsByPhone.has(bPhone)) allocsByPhone.set(bPhone, [])
-          allocsByPhone.get(bPhone)!.push(a)
-        }
-        const bName = a.boarder?.full_name ? a.boarder.full_name.trim().toLowerCase() : ''
-        if (bName) {
-          if (!allocsByName.has(bName)) allocsByName.set(bName, [])
-          allocsByName.get(bName)!.push(a)
-        }
       })
 
-      // 1.d Attach active allocations to existing boarders in data (pure in-memory enrichment)
+      // 1.d Attach active allocations strictly to the matching boarder identity
+      // (Never borrow another boarder ID's seat allocation via phone/name lookup)
       data = (data || []).map((b: any) => {
-        const bPhone = cleanPhone(b.phone_number)
-        const bName = b.full_name ? b.full_name.trim().toLowerCase() : ''
-        const matchedAllocs =
-          allocsByBoarderId.get(b.id) ||
-          (b.user_id ? allocsByUserId.get(b.user_id) || allocsByBoarderId.get(b.user_id) : null) ||
-          (bPhone ? allocsByPhone.get(bPhone) : null) ||
-          (bName ? allocsByName.get(bName) : null)
+        const matchedAllocs = resolveStrictAllocationsForBoarder(b, {
+          allocsByBoarderId,
+          allocsByUserId,
+        })
 
         if (matchedAllocs && matchedAllocs.length > 0) {
           const existing = b.active_allocation
@@ -1449,8 +1496,6 @@ export function useBoarders(filters?: BoarderFilters) {
             const pAllocs =
               allocsByUserId.get(p.id) ||
               allocsByBoarderId.get(p.id) ||
-              (pPhone ? allocsByPhone.get(pPhone) : null) ||
-              (pName ? allocsByName.get(pName) : null) ||
               (matchingBoarder ? matchingBoarder.active_allocation : null)
 
             const hasAllocatedSeat = Boolean(
@@ -1583,30 +1628,8 @@ export function useBoarders(filters?: BoarderFilters) {
         }
       })
 
-      // Collect all active allocated identities across the hostel
-      const activeAllocatedNames = new Set<string>()
-      const activeAllocatedPhones = new Set<string>()
-      const activeAllocatedUserIds = new Set<string>()
-
-      rawList.forEach((b: any) => {
-        if (b.status === 'ACTIVE' && b.active_allocation) {
-          if (b.user_id) activeAllocatedUserIds.add(b.user_id)
-          const p = cleanPhone(b.phone_number)
-          if (p) activeAllocatedPhones.add(p)
-          if (b.full_name) activeAllocatedNames.add(b.full_name.trim().toLowerCase())
-        }
-      })
-
-      // Deduplicate: If someone already has an ACTIVE allocation, discard any duplicate PENDING profile row
-      const deduplicatedList = rawList.filter((b: any) => {
-        if (b.status === 'PENDING' && !b.active_allocation) {
-          if (b.user_id && activeAllocatedUserIds.has(b.user_id)) return false
-          const p = cleanPhone(b.phone_number)
-          if (p && activeAllocatedPhones.has(p)) return false
-          if (b.full_name && activeAllocatedNames.has(b.full_name.trim().toLowerCase())) return false
-        }
-        return true
-      })
+      // Deduplicate unseated duplicates & identical-person duplicate seat listings
+      const deduplicatedList = deduplicateBoarderRows(rawList)
 
       // Strictly filter out super admin test records (shadin0158@gmail.com should never be listed as a boarder)
       let filteredList = deduplicatedList.filter((b: any) => {
