@@ -863,6 +863,7 @@ export function useRecordStaffAdvance() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['staff-advances'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['manager-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
@@ -1565,6 +1566,7 @@ export function useDisbursePayrollItem() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payroll-sheets'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['manager-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-executive-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['expenses'] })

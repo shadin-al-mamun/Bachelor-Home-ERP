@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/common/Button'
 import { useStaffMembers, useStaffAdvances, useRecordStaffAdvance, useReconcileStaffAdvance } from './api/useHR'
 import { useFinancialAccounts } from '@/features/billing/api/useReceipts'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 
 export const StaffAdvancePage: React.FC = () => {
   const { data: staffList = [] } = useStaffMembers()
@@ -25,6 +26,7 @@ export const StaffAdvancePage: React.FC = () => {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'DEDUCTED'>('ALL')
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, isModalOpen)
 
   // Form State
   const [formData, setFormData] = useState({
@@ -493,7 +495,7 @@ export const StaffAdvancePage: React.FC = () => {
                 >
                   {accounts.filter((a) => a.is_active).map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.account_name} (ব্যালেন্স: ৳{Number(acc.current_balance || 0).toLocaleString('en-IN')})
+                      {acc.account_name} (ব্যালেন্স: ৳{getAccountBalance(acc).toLocaleString('en-IN')})
                     </option>
                   ))}
                 </select>

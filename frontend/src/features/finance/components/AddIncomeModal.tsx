@@ -21,6 +21,7 @@ import {
   useExpenseAccounts,
   useExpenseFlats,
 } from '@/features/expenses/api/useExpenses'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 
 interface AddIncomeModalProps {
   isOpen: boolean
@@ -33,6 +34,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
 }) => {
   const { data: categories = [] } = useIncomeCategories()
   const { data: accounts = [] } = useExpenseAccounts()
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, isOpen)
   const { data: flats = [] } = useExpenseFlats()
   const recordMutation = useRecordIncomeMutation()
 
@@ -69,8 +71,9 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
   if (!isOpen) return null
 
   const selectedAccount = accounts.find((a) => a.id === destinationAccountId)
+  const selectedAccountBalance = getAccountBalance(selectedAccount)
   const parsedAmount = parseFloat(amount) || 0
-  const projectedBalance = selectedAccount ? selectedAccount.current_balance + parsedAmount : 0
+  const projectedBalance = selectedAccount ? selectedAccountBalance + parsedAmount : 0
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -262,7 +265,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
                 </span>
                 {selectedAccount && (
                   <span className="text-[10px] text-emerald-400 font-mono">
-                    বর্তমান: ৳{selectedAccount.current_balance.toLocaleString('en-IN')}
+                    বর্তমান: ৳{selectedAccountBalance.toLocaleString('en-IN')}
                   </span>
                 )}
               </label>
@@ -274,7 +277,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id} className="bg-slate-900 text-white">
-                    {a.account_name} — ৳{a.current_balance.toLocaleString('en-IN')}
+                    {a.account_name} — ৳{getAccountBalance(a).toLocaleString('en-IN')}
                   </option>
                 ))}
               </select>
@@ -291,7 +294,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
                 </span>
               </div>
               <div className="font-mono font-semibold">
-                ৳{selectedAccount.current_balance.toLocaleString('en-IN')} + ৳{parsedAmount.toLocaleString('en-IN')} ={' '}
+                ৳{selectedAccountBalance.toLocaleString('en-IN')} + ৳{parsedAmount.toLocaleString('en-IN')} ={' '}
                 <span className="text-emerald-400 font-bold">
                   ৳{projectedBalance.toLocaleString('en-IN')}
                 </span>

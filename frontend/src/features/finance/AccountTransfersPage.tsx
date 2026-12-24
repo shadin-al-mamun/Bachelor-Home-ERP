@@ -28,6 +28,7 @@ import {
 } from './api/useFinance'
 import { useExpenseAccounts } from '@/features/expenses/api/useExpenses'
 import { getVisibleFinancialAccounts } from '@/features/billing/api/useReceipts'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import AddTransferModal from './components/AddTransferModal'
 import TransferRejectModal from './components/TransferRejectModal'
@@ -69,6 +70,7 @@ export const AccountTransfersPage: React.FC = () => {
 
   const { data: transfers = [], isLoading, refetch, isRefetching } = useAccountTransfers(filters)
   const { data: accounts = [] } = useExpenseAccounts()
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, true)
   const visibleAccounts = useMemo(
     () => getVisibleFinancialAccounts(accounts, profile),
     [accounts, profile]
@@ -122,7 +124,7 @@ export const AccountTransfersPage: React.FC = () => {
       }
     })
 
-    const totalLiquidBalance = visibleAccounts.reduce((sum, a) => sum + a.current_balance, 0)
+    const totalLiquidBalance = visibleAccounts.reduce((sum, a) => sum + getAccountBalance(a), 0)
 
     return {
       totalVolume,
@@ -133,7 +135,7 @@ export const AccountTransfersPage: React.FC = () => {
       pendingCount,
       pendingVolume,
     }
-  }, [visibleTransfers, visibleAccounts])
+  }, [visibleTransfers, visibleAccounts, getAccountBalance])
 
   const handleConfirmReceive = async (transfer: ExtendedAccountTransfer) => {
     setReviewError(null)
@@ -304,7 +306,7 @@ export const AccountTransfersPage: React.FC = () => {
               <div className="pt-1 flex items-baseline justify-between border-t border-slate-800/60">
                 <span className="text-[11px] text-slate-400">বর্তমান ব্যালেন্স:</span>
                 <span className="font-mono font-bold text-sm text-emerald-400">
-                  ৳{acc.current_balance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  ৳{getAccountBalance(acc).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </span>
               </div>
             </div>

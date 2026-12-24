@@ -1037,6 +1037,7 @@ export function useRecordExpenseMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['manager-cash-session'] })
@@ -1100,6 +1101,7 @@ export function useReviewExpenseMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
     },
@@ -1333,6 +1335,7 @@ export function useSuperAdminUpdateExpenseMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['manager-cash-session'] })

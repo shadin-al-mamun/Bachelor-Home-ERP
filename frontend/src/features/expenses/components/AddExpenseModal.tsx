@@ -31,6 +31,7 @@ import {
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useFinancialAuditStore } from '@/app/store/useFinancialAuditStore'
 import { getVisibleFinancialAccounts } from '@/features/billing/api/useReceipts'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 import type { ExpenseScope } from '@/types/database'
 import { compressVoucherImage } from '@/utils/imageCompression'
 
@@ -141,6 +142,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 }) => {
   const { data: categories = [] } = useExpenseCategories()
   const { data: accounts = [] } = useExpenseAccounts()
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, isOpen)
   const { data: flats = [] } = useExpenseFlats()
   const recordMutation = useRecordExpenseMutation()
   const { isMonthLocked } = useFinancialAuditStore()
@@ -431,11 +433,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   }
 
   const selectedAccount = accounts.find((a) => a.id === sourceAccountId)
+  const selectedAccountBalance = getAccountBalance(selectedAccount)
   const hasItemAmounts = itemsTotal > 0
   const hasItemTitles = lineItems.some((it) => Boolean(it.title.trim()))
   const effectiveAmount = hasItemAmounts ? itemsTotal : (parseFloat(convertBengaliDigits(amount)) || 0)
   const parsedAmount = effectiveAmount
-  const remainingBalance = selectedAccount ? selectedAccount.current_balance - parsedAmount : 0
+  const remainingBalance = selectedAccount ? selectedAccountBalance - parsedAmount : 0
 
   const handleAddLineItem = () => {
     setLineItems((prev) => [...prev, createEmptyExpenseLineItem(prev.length + 1)])
@@ -855,7 +858,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   )}
                   {selectedAccount && (
                     <span className="text-[10px] text-emerald-400 font-mono">
-                      ব্যালেন্স: ৳{selectedAccount.current_balance.toLocaleString('en-IN')}
+                      ব্যালেন্স: ৳{selectedAccountBalance.toLocaleString('en-IN')}
                     </span>
                   )}
                 </div>
@@ -869,7 +872,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
               >
                 {availableAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.account_name} — ৳{a.current_balance.toLocaleString('en-IN')}
+                    {a.account_name} — ৳{getAccountBalance(a).toLocaleString('en-IN')}
                   </option>
                 ))}
               </select>
@@ -890,7 +893,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 </span>
               </div>
               <div className="font-mono font-semibold">
-                ৳{selectedAccount.current_balance.toLocaleString('en-IN')} − ৳{parsedAmount.toLocaleString('en-IN')} ={' '}
+                ৳{selectedAccountBalance.toLocaleString('en-IN')} − ৳{parsedAmount.toLocaleString('en-IN')} ={' '}
                 <span className={remainingBalance < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
                   ৳{remainingBalance.toLocaleString('en-IN')}
                 </span>

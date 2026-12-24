@@ -641,6 +641,7 @@ export function useRecordIncomeMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['incomes'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
     },
   })
@@ -735,6 +736,7 @@ export function useRecordTransferMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account-transfers'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['system_notifications'] })
@@ -819,6 +821,7 @@ export function useReviewTransferMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account-transfers'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['cash-sessions'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard'] })
       queryClient.invalidateQueries({ queryKey: ['system_notifications'] })
@@ -1112,6 +1115,7 @@ export function useRecordWithdrawalMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account-withdrawals'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard-kpis'] })
       queryClient.invalidateQueries({ queryKey: ['reports-data'] })
@@ -1158,6 +1162,7 @@ export function useVoidWithdrawalMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['account-withdrawals'] })
       queryClient.invalidateQueries({ queryKey: ['financial-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['live-account-balance-map'] })
       queryClient.invalidateQueries({ queryKey: ['expense-accounts'] })
       queryClient.invalidateQueries({ queryKey: ['owner-dashboard-kpis'] })
       queryClient.invalidateQueries({ queryKey: ['reports-data'] })

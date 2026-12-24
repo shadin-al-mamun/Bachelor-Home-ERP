@@ -16,6 +16,7 @@ import {
 } from '../api/useFinance'
 import { useExpenseAccounts } from '@/features/expenses/api/useExpenses'
 import { getVisibleFinancialAccounts } from '@/features/billing/api/useReceipts'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 import { useAuthStore } from '@/app/store/useAuthStore'
 
 interface AddTransferModalProps {
@@ -28,6 +29,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
   onClose,
 }) => {
   const { data: accounts = [] } = useExpenseAccounts()
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, isOpen)
   const { data: pendingTransfers = [] } = useAccountTransfers({ status: 'PENDING' }, { enabled: isOpen })
   const transferMutation = useRecordTransferMutation()
 
@@ -106,8 +108,11 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
   }
   const canSeeToBalance = canViewAccountBalance(toAccount?.id)
 
+  const fromLiveBalance = getAccountBalance(fromAccount)
+  const toLiveBalance = getAccountBalance(toAccount)
+
   const availableFromBalance = fromAccount
-    ? Math.max(0, Number(fromAccount.current_balance || 0) - pendingOutgoing)
+    ? Math.max(0, fromLiveBalance - pendingOutgoing)
     : 0
 
   const isSameAccount = fromAccountId === toAccountId && fromAccountId !== ''
@@ -135,8 +140,8 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
     if (isInsufficient) {
       setErrorMsg(
         pendingOutgoing > 0
-          ? `উৎস একাউন্টে পর্যাপ্ত উন্মুক্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAccount?.current_balance.toLocaleString('en-IN')}, অপেক্ষমাণ ট্রান্সফার: ৳${pendingOutgoing.toLocaleString('en-IN')}`
-          : `উৎস একাউন্টে পর্যাপ্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromAccount?.current_balance.toLocaleString('en-IN')}`
+          ? `উৎস একাউন্টে পর্যাপ্ত উন্মুক্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromLiveBalance.toLocaleString('en-IN')}, অপেক্ষমাণ ট্রান্সফার: ৳${pendingOutgoing.toLocaleString('en-IN')}`
+          : `উৎস একাউন্টে পর্যাপ্ত ব্যালেন্স নেই। বর্তমান ব্যালেন্স: ৳${fromLiveBalance.toLocaleString('en-IN')}`
       )
       return
     }
@@ -269,7 +274,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                   )}
                   {fromAccount && (
                     <span className="text-[10px] text-slate-400 font-mono">
-                      ব্যালেন্স: ৳{fromAccount.current_balance.toLocaleString('en-IN')}
+                      ব্যালেন্স: ৳{fromLiveBalance.toLocaleString('en-IN')}
                     </span>
                   )}
                 </div>
@@ -283,7 +288,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
               >
                 {availableSourceAccounts.map((a) => (
                   <option key={a.id} value={a.id} className="bg-slate-900 text-white">
-                    {a.account_name} — ৳{a.current_balance.toLocaleString('en-IN')}
+                    {a.account_name} — ৳{getAccountBalance(a).toLocaleString('en-IN')}
                   </option>
                 ))}
               </select>
@@ -298,7 +303,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                 </span>
                 {toAccount && canSeeToBalance && (
                   <span className="text-[10px] text-slate-400 font-mono">
-                    ব্যালেন্স: ৳{toAccount.current_balance.toLocaleString('en-IN')}
+                    ব্যালেন্স: ৳{toLiveBalance.toLocaleString('en-IN')}
                   </span>
                 )}
               </label>
@@ -312,7 +317,7 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                 {availableDestAccounts.map((a) => (
                   <option key={a.id} value={a.id} className="bg-slate-900 text-white">
                     {canViewAccountBalance(a.id)
-                      ? `${a.account_name} — ৳${a.current_balance.toLocaleString('en-IN')}`
+                      ? `${a.account_name} — ৳${getAccountBalance(a).toLocaleString('en-IN')}`
                       : a.account_name}
                   </option>
                 ))}
@@ -334,9 +339,9 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                   </span>
                   <p className="font-semibold text-white truncate">{fromAccount.account_name}</p>
                   <p className="font-mono text-xs text-slate-400">
-                    ৳{fromAccount.current_balance.toLocaleString('en-IN')} ➜{' '}
+                    ৳{fromLiveBalance.toLocaleString('en-IN')} ➜{' '}
                     <span className={isInsufficient ? 'text-rose-400 font-bold' : 'text-slate-200 font-semibold'}>
-                      ৳{(fromAccount.current_balance - parsedAmount).toLocaleString('en-IN')}
+                      ৳{(fromLiveBalance - parsedAmount).toLocaleString('en-IN')}
                     </span>
                   </p>
                 </div>
@@ -359,9 +364,9 @@ export const AddTransferModal: React.FC<AddTransferModalProps> = ({
                   <p className="font-semibold text-white truncate">{toAccount.account_name}</p>
                   {canSeeToBalance ? (
                     <p className="font-mono text-xs text-slate-400">
-                      ৳{toAccount.current_balance.toLocaleString('en-IN')} ➜{' '}
+                      ৳{toLiveBalance.toLocaleString('en-IN')} ➜{' '}
                       <span className="text-emerald-400 font-semibold">
-                        ৳{(toAccount.current_balance + parsedAmount).toLocaleString('en-IN')}
+                        ৳{(toLiveBalance + parsedAmount).toLocaleString('en-IN')}
                       </span>
                     </p>
                   ) : (

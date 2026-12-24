@@ -33,6 +33,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { CreateFinancialAccountModal } from '@/features/finance/components/CreateFinancialAccountModal'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 import { Search, X } from 'lucide-react'
 import { filterBoardersByQuery } from './ManualChargeSelectors'
 import { decomposeReceiptAmounts, isDepositChargeRecord } from '@/utils/receiptClassification'
@@ -76,6 +77,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
 }) => {
   const { data: boarders = [] } = useBoarders({ status: 'ACTIVE' })
   const { data: accounts = [] } = useFinancialAccounts()
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, isOpen)
   const { data: duesList = [] } = useBoarderDuesSummary()
   const { profile: currentUser } = useAuthStore()
   const isManager = currentUser?.role === 'MANAGER'
@@ -1133,7 +1135,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                   >
                     {visibleAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
-                        {acc.account_name} ({formatCurrencyBn(acc.current_balance)})
+                        {acc.account_name} ({formatCurrencyBn(getAccountBalance(acc))})
                       </option>
                     ))}
                   </select>

@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/common/Button'
 import { useStaffMembers, usePayrollSheets, useGeneratePayrollSheet, useDisbursePayrollItem } from './api/useHR'
 import { useFinancialAccounts } from '@/features/billing/api/useReceipts'
+import { useLiveAccountBalanceMap } from '@/features/finance/hooks/useLiveAccountBalanceMap'
 import type { PayrollItem } from '@/types/hr'
 
 export const PayrollPage: React.FC = () => {
@@ -29,6 +30,7 @@ export const PayrollPage: React.FC = () => {
 
   // Modal States
   const [payingItem, setPayingItem] = useState<PayrollItem | null>(null)
+  const { getAccountBalance } = useLiveAccountBalanceMap(accounts, Boolean(payingItem))
   const [disburseAccountId, setDisburseAccountId] = useState('')
   const [disburseRemarks, setDisburseRemarks] = useState('')
   const [viewingPayslipItem, setViewingPayslipItem] = useState<PayrollItem | null>(null)
@@ -676,7 +678,7 @@ export const PayrollPage: React.FC = () => {
                 >
                   {accounts.filter((a) => a.is_active).map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.account_name} (ব্যালেন্স: ৳{Number(acc.current_balance || 0).toLocaleString('en-IN')})
+                      {acc.account_name} (ব্যালেন্স: ৳{getAccountBalance(acc).toLocaleString('en-IN')})
                     </option>
                   ))}
                 </select>

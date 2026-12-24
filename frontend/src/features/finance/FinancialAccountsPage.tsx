@@ -146,7 +146,7 @@ export const FinancialAccountsPage: React.FC = () => {
     assignedAccountIds: isManager ? visibleAccountIdList : undefined,
   })
   const { data: expenses = [] } = useExpenses({
-    status: 'APPROVED',
+    status: 'ALL',
     assignedAccountIds: isManager ? visibleAccountIdList : undefined,
   })
   const { data: incomes = [] } = useIncomes()
@@ -322,10 +322,11 @@ export const FinancialAccountsPage: React.FC = () => {
       })
     })
 
-    // 3. Approved Expenses (Debit)
+    // 3. Approved & Pending Expenses (Debit — exclude only REJECTED so live cash stays exact)
     expenses.forEach((exp) => {
       if (exp.approval_status === 'REJECTED') return
       if (!visibleAccountIds.has(exp.source_account_id)) return
+      const isPending = exp.approval_status === 'PENDING'
       list.push({
         id: `exp-${exp.id}`,
         date: exp.expense_date,
@@ -336,6 +337,8 @@ export const FinancialAccountsPage: React.FC = () => {
           ? 'অগ্রিম বেতন (Debit)'
           : exp.expense_voucher_no?.startsWith('PAY-')
           ? 'বেতন পরিশোধ (Debit)'
+          : isPending
+          ? 'হোস্টেল খরচ (অনুমোদনের অপেক্ষায়)'
           : 'হোস্টেল খরচ (ব্যয়)',
         referenceNo: exp.expense_voucher_no,
         description: `${exp.category_name}: ${exp.description}`,

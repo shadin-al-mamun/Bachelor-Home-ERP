@@ -339,7 +339,7 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
           supabase.from('seats').select('id, status, room:rooms(flat_id)'),
           supabase.from('boarder_charges').select('amount, paid_amount, status, due_date, billing_month, boarder_id, charge_type').neq('status', 'VOID'),
           supabase.from('receipts').select('id, receipt_number, amount, is_void, receipt_date, received_by, destination_account_id, boarder_id, payment_method, transaction_reference, remarks, receipt_items(id, head_code, head_name, description, amount)').eq('is_void', false),
-          supabase.from('expenses').select('id, amount, approval_status, expense_date, paid_by, flat_id, building_id, source_account_id, expense_voucher_no, description').eq('approval_status', 'APPROVED'),
+          supabase.from('expenses').select('id, amount, approval_status, expense_date, paid_by, flat_id, building_id, source_account_id, expense_voucher_no, description').neq('approval_status', 'REJECTED'),
           supabase.from('incomes').select('id, amount, income_date, destination_account_id, flat_id, building_id, received_by'),
           supabase
             .from('financial_accounts')
@@ -393,7 +393,9 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         // Include genuine cash/bank/MFS receipts (regular bills + cash security deposits),
         // strictly excluding non-cash deposit adjustments & opening/offline deposit migrations.
         let allReceipts = cashLedgerReceipts.filter((r: any) => !r.is_void && !isNonCashAccountReceipt(r))
-        let allExpenses = (expensesRes.data || []) as any[]
+        const rawNonRejectedExpenses = (expensesRes.data || []) as any[]
+        let allExpenses = rawNonRejectedExpenses.filter((e: any) => e.approval_status === 'APPROVED')
+        const cashLedgerExpenses = [...rawNonRejectedExpenses]
         let allIncomes = incomesRes.data || []
         const cashLedgerIncomes = [...allIncomes]
         let allGuestBookings = (guestBookingsRes.data || []) as any[]
@@ -405,20 +407,22 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
         // Merge staff advances seamlessly into expenses for authoritative cash ledger accounting
         rawAdvances.forEach((adv: any) => {
           if (!adv.disbursed_from_account_id) return
-          const alreadyLinked = allExpenses.some((e: any) =>
+          const alreadyLinked = rawNonRejectedExpenses.some((e: any) =>
             (adv.expense_id && e.id === adv.expense_id) ||
             e.expense_voucher_no === adv.voucher_no ||
             (e.description && e.description.includes(adv.voucher_no))
           )
           if (!alreadyLinked) {
-            allExpenses.push({
+            const advEntry = {
               id: `adv-${adv.id}`,
               amount: Number(adv.amount) || 0,
               approval_status: 'APPROVED',
               source_account_id: adv.disbursed_from_account_id,
               expense_date: adv.advance_date,
               paid_by: adv.disbursed_by,
-            })
+            }
+            allExpenses.push(advEntry)
+            cashLedgerExpenses.push(advEntry)
           }
         })
 
@@ -430,21 +434,21 @@ export function useOwnerDashboard(selectedFinanceMonth?: string) {
             const alreadyLinked = isPayrollExpenseAlreadyRecorded(
               { ...item, staff: staffObj },
               sheetObj?.payroll_batch_no,
-              allExpenses
+              rawNonRejectedExpenses
             )
             if (!alreadyLinked) {
-              allExpenses.push({
+              const payEntry = {
                 id: `pay-${item.id}`,
                 amount: Number(item.paid_amount) || 0,
                 approval_status: 'APPROVED',
                 source_account_id: item.disbursed_from_account_id,
                 expense_date: item.disbursement_date ? String(item.disbursement_date).slice(0, 10) : undefined,
-              })
+              }
+              allExpenses.push(payEntry)
+              cashLedgerExpenses.push(payEntry)
             }
           }
         })
-
-        const cashLedgerExpenses = [...allExpenses]
 
         let managerAccounts = (managerAccountsRes.data || []).filter((a: any) =>
           a.account_type === 'CASH_MANAGER' ||
