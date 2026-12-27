@@ -250,16 +250,119 @@ export function useMealRateHistory() {
   })
 }
 
+export type MealAuditActorGroup = 'ALL' | 'BOARDER' | 'MANAGER' | 'ADMIN' | 'MEAL_OPERATOR'
+export type MealAuditChangeType = 'ALL' | 'TURNED_OFF' | 'TURNED_ON'
+
+export interface MealAuditQueryOptions {
+  limit?: number
+  boarderId?: string
+  mealDate?: string
+}
+
+export interface MealAuditFilterParams {
+  search?: string
+  actorGroup?: MealAuditActorGroup
+  changeType?: MealAuditChangeType
+  mealDate?: string
+}
+
+export function classifyMealActorGroup(role?: string | null): Exclude<MealAuditActorGroup, 'ALL'> {
+  const upper = String(role || '').toUpperCase()
+  if (upper === 'MANAGER') return 'MANAGER'
+  if (upper === 'SUPER_ADMIN' || upper === 'ADMIN') return 'ADMIN'
+  if (upper === 'MEAL_OPERATOR') return 'MEAL_OPERATOR'
+  return 'BOARDER'
+}
+
+export function getMealActorRoleLabelBn(role?: string | null): string {
+  const group = classifyMealActorGroup(role)
+  switch (group) {
+    case 'MANAGER':
+      return 'ম্যানেজার'
+    case 'ADMIN':
+      return String(role || '').toUpperCase() === 'SUPER_ADMIN' ? 'সুপার এডমিন' : 'এডমিন'
+    case 'MEAL_OPERATOR':
+      return 'মিল অপারেটর'
+    default:
+      return 'বর্ডার নিজে'
+  }
+}
+
+export function getMealSessionLabelBn(session?: string | null): string {
+  switch (String(session || '').toUpperCase()) {
+    case 'BREAKFAST':
+      return 'সকালের নাস্তা (Breakfast)'
+    case 'LUNCH':
+      return 'দুপুরের খাবার (Lunch)'
+    case 'DINNER':
+      return 'রাতের খাবার (Dinner)'
+    default:
+      return String(session || '')
+  }
+}
+
+export function filterMealAuditLogs(
+  logs: MealChangeAuditItem[],
+  filters: MealAuditFilterParams
+): MealChangeAuditItem[] {
+  const q = (filters.search || '').trim().toLowerCase()
+  const actorGroup = filters.actorGroup || 'ALL'
+  const changeType = filters.changeType || 'ALL'
+  const mealDate = (filters.mealDate || '').trim()
+
+  return (logs || []).filter((log) => {
+    if (actorGroup !== 'ALL' && classifyMealActorGroup(log.changer_role) !== actorGroup) {
+      return false
+    }
+    if (changeType === 'TURNED_OFF' && !(log.old_value === true && log.new_value === false)) {
+      return false
+    }
+    if (changeType === 'TURNED_ON' && !(log.old_value === false && log.new_value === true)) {
+      return false
+    }
+    if (mealDate && log.meal_date !== mealDate) {
+      return false
+    }
+    if (q) {
+      const hay = [
+        log.boarder_name,
+        log.boarder_code,
+        log.flat_name,
+        log.changer_name,
+        getMealActorRoleLabelBn(log.changer_role),
+        log.session_changed,
+        getMealSessionLabelBn(log.session_changed),
+        log.meal_date,
+        log.override_reason || '',
+      ]
+        .join(' ')
+        .toLowerCase()
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+}
+
 // 2. Fetch Meal Change Audit Logs
-export function useMealChangeAuditLogs(limit: number = 50) {
+export function useMealChangeAuditLogs(limitOrOptions: number | MealAuditQueryOptions = 200) {
+  const opts: MealAuditQueryOptions =
+    typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions
+  const limit = opts.limit ?? 200
+  const boarderId = opts.boarderId
+  const mealDate = opts.mealDate
+
   return useQuery({
-    queryKey: ['meal-change-audit-logs', limit],
+    queryKey: ['meal-change-audit-logs', limit, boarderId || null, mealDate || null],
     queryFn: async (): Promise<MealChangeAuditItem[]> => {
       if (!isSupabaseConfigured) {
-        return MOCK_AUDIT_LOGS
+        return MOCK_AUDIT_LOGS.filter((item) => {
+          if (boarderId && item.boarder_id !== boarderId) return false
+          if (mealDate && item.meal_date !== mealDate) return false
+          return true
+        }).slice(0, limit)
       }
 
-      const { data, error } = await supabase
+      let query = supabase
         .from('meal_change_audit')
         .select(`
           *,
@@ -270,26 +373,39 @@ export function useMealChangeAuditLogs(limit: number = 50) {
         .order('changed_at', { ascending: false })
         .limit(limit)
 
+      if (boarderId) {
+        query = query.eq('boarder_id', boarderId)
+      }
+      if (mealDate) {
+        query = query.eq('meal_date', mealDate)
+      }
+
+      const { data, error } = await query
+
       if (error) throw new Error(error.message)
 
-      return (data || []).map((row: any) => ({
-        id: row.id,
-        selection_id: row.selection_id,
-        boarder_id: row.boarder_id,
-        boarder_name: row.boarder?.full_name || 'বর্ডার',
-        boarder_code: row.boarder?.boarder_code || 'BDR',
-        flat_name: row.selection?.flat?.name || 'ফ্ল্যাট',
-        meal_date: row.meal_date,
-        session_changed: row.session_changed,
-        old_value: row.old_value,
-        new_value: row.new_value,
-        changed_by: row.changed_by,
-        changer_name: row.changer?.full_name || 'ইউজার',
-        changer_role: row.changer?.role || 'SYSTEM',
-        changed_at: row.changed_at,
-        is_override: row.selection?.is_override || false,
-        override_reason: row.selection?.override_reason || null,
-      }))
+      return (data || []).map((row: any) => {
+        const changerRole = row.changer?.role || 'BOARDER'
+        const isBoarderSelf = String(changerRole).toUpperCase() === 'BOARDER'
+        return {
+          id: row.id,
+          selection_id: row.selection_id,
+          boarder_id: row.boarder_id,
+          boarder_name: row.boarder?.full_name || 'বর্ডার',
+          boarder_code: row.boarder?.boarder_code || 'BDR',
+          flat_name: row.selection?.flat?.name || 'ফ্ল্যাট',
+          meal_date: row.meal_date,
+          session_changed: row.session_changed,
+          old_value: row.old_value,
+          new_value: row.new_value,
+          changed_by: row.changed_by,
+          changer_name: row.changer?.full_name || 'ইউজার',
+          changer_role: changerRole,
+          changed_at: row.changed_at,
+          is_override: !isBoarderSelf && Boolean(row.selection?.is_override),
+          override_reason: !isBoarderSelf ? (row.selection?.override_reason || null) : null,
+        }
+      })
     },
   })
 }

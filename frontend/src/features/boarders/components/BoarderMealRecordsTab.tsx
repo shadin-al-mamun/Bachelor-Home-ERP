@@ -14,6 +14,8 @@ import {
   Sun,
   Moon,
   Info,
+  History,
+  ShieldAlert,
 } from 'lucide-react'
 import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
@@ -25,6 +27,12 @@ import {
   useActiveMealRates,
   useMealSettings,
 } from '@/features/meals/api/useMeals'
+import {
+  useMealChangeAuditLogs,
+  classifyMealActorGroup,
+  getMealActorRoleLabelBn,
+  getMealSessionLabelBn,
+} from '@/features/meals/api/useMealSettingsAndRates'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 
 export interface BoarderMealRecordsTabProps {
@@ -76,6 +84,17 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
     isOpen: boolean
     date?: string
   }>({ isOpen: false })
+  const [showAllAuditMonths, setShowAllAuditMonths] = useState(false)
+
+  const { data: boarderAuditLogs = [], isLoading: isBoarderAuditLoading } = useMealChangeAuditLogs({
+    boarderId: boarder.id,
+    limit: 120,
+  })
+
+  const visibleAuditLogs = useMemo(() => {
+    if (showAllAuditMonths) return boarderAuditLogs
+    return boarderAuditLogs.filter((l) => String(l.meal_date || '').startsWith(selectedMonth))
+  }, [boarderAuditLogs, showAllAuditMonths, selectedMonth])
 
   // Active Meal Rates & Settings
   const { data: activeRates } = useActiveMealRates()
@@ -887,6 +906,130 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
                           )}
                         </td>
                       )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {/* Boarder Meal Change Audit History (Who turned meals ON/OFF & When) */}
+      <div className="glass-card rounded-2xl border border-slate-800 bg-slate-900/40 overflow-hidden">
+        <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-white flex items-center gap-2">
+              <History className="w-4 h-4 text-indigo-400" />
+              <span>মিল অন/অফ পরিবর্তন ইতিহাস (কে কখন চালু বা বন্ধ করেছে)</span>
+            </h4>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              বর্ডার নিজে, ম্যানেজার নাকি এডমিন—কখন কোন বেলার মিল পরিবর্তন করেছেন তার রেকর্ড
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowAllAuditMonths((v) => !v)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-950 border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+            >
+              {showAllAuditMonths ? `শুধু ${selectedMonth} দেখুন` : 'সকল মাসের ইতিহাস দেখুন'}
+            </button>
+            <Link
+              to={`/meals/audit?search=${encodeURIComponent(boarder.boarder_code)}`}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20"
+            >
+              সম্পূর্ণ অডিট লগ ➔
+            </Link>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          {isBoarderAuditLoading ? (
+            <div className="p-6 text-center text-xs text-slate-400">পরিবর্তন ইতিহাস লোড হচ্ছে...</div>
+          ) : visibleAuditLogs.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">
+              {showAllAuditMonths
+                ? 'এই বর্ডারের কোনো মিল অন/অফ পরিবর্তন রেকর্ড পাওয়া যায়নি।'
+                : `${selectedMonth} মাসে এই বর্ডারের কোনো মিল অন/অফ পরিবর্তন রেকর্ড পাওয়া যায়নি।`}
+            </div>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-950/60 border-b border-slate-800 text-slate-400 text-[10px] uppercase">
+                <tr>
+                  <th className="py-2.5 px-3">পরিবর্তনের সময়</th>
+                  <th className="py-2.5 px-3">খাবারের তারিখ</th>
+                  <th className="py-2.5 px-3">মিল সেশন</th>
+                  <th className="py-2.5 px-3 text-center">অবস্থা পরিবর্তন</th>
+                  <th className="py-2.5 px-3">পরিবর্তনকারী</th>
+                  <th className="py-2.5 px-3 text-right">মন্তব্য / ধরন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {visibleAuditLogs.map((log) => {
+                  const actorGroup = classifyMealActorGroup(log.changer_role)
+                  const actorBadgeClass =
+                    actorGroup === 'BOARDER'
+                      ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                      : actorGroup === 'MANAGER'
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+
+                  return (
+                    <tr key={log.id} className="hover:bg-slate-900/40">
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-300">
+                        <div>
+                          {new Date(log.changed_at).toLocaleDateString('bn-BD', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {new Date(log.changed_at).toLocaleTimeString('bn-BD', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-200">{formatDateBn(log.meal_date)}</td>
+                      <td className="py-2.5 px-3 text-slate-200 font-medium">
+                        {getMealSessionLabelBn(log.session_changed)}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-[11px]">
+                        <span className={log.old_value ? 'text-emerald-400/80' : 'text-rose-400/80'}>
+                          {log.old_value ? 'অন' : 'অফ'}
+                        </span>{' '}
+                        ➔{' '}
+                        <span className={`font-bold ${log.new_value ? 'text-emerald-300' : 'text-rose-300'}`}>
+                          {log.new_value ? 'চালু (অন)' : 'বন্ধ (অফ)'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="text-slate-200 font-semibold">{log.changer_name}</div>
+                        <span
+                          className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border ${actorBadgeClass}`}
+                        >
+                          {getMealActorRoleLabelBn(log.changer_role)}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {actorGroup !== 'BOARDER' ? (
+                          <div>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              <ShieldAlert className="w-3 h-3" />
+                              {log.is_override ? 'ওভাররাইড' : 'স্টাফ পরিবর্তন'}
+                            </span>
+                            {log.override_reason && (
+                              <span className="block text-[10px] text-slate-400 mt-0.5 italic">
+                                {log.override_reason}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-cyan-300/80">বর্ডার নিজে</span>
+                        )}
+                      </td>
                     </tr>
                   )
                 })}

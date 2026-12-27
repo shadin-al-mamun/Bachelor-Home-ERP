@@ -773,6 +773,8 @@ export function useToggleMealMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarder-meal-selections', targetBoarder] })
       queryClient.invalidateQueries({ queryKey: ['kitchen-meals-summary'] })
       queryClient.invalidateQueries({ queryKey: ['kitchen-flat-boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['meal-change-audit-logs'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-detail-meal-selections', targetBoarder] })
     },
   })
 }
@@ -906,6 +908,8 @@ export function useBatchToggleMealsMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarder-meal-selections', targetBoarder] })
       queryClient.invalidateQueries({ queryKey: ['kitchen-meals-summary'] })
       queryClient.invalidateQueries({ queryKey: ['kitchen-flat-boarders'] })
+      queryClient.invalidateQueries({ queryKey: ['meal-change-audit-logs'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-detail-meal-selections', targetBoarder] })
     },
   })
 }

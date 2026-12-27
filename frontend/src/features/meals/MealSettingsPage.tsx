@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import {
   Settings,
   DollarSign,
@@ -16,8 +16,11 @@ import {
   UtensilsCrossed,
   ExternalLink,
   Info,
+  RefreshCw,
+  Search,
+  X,
 } from 'lucide-react'
-import { useLocation, Link } from 'react-router-dom'
+import { useLocation, useSearchParams, Link } from 'react-router-dom'
 import { useMealSettings } from './api/useMeals'
 import {
   useMealRateHistory,
@@ -26,13 +29,21 @@ import {
   useSaveMealSettingsMutation,
   useCreateMealRateMutation,
   useGenerateMonthlyMealChargesMutation,
+  filterMealAuditLogs,
+  classifyMealActorGroup,
+  getMealActorRoleLabelBn,
+  getMealSessionLabelBn,
+  type MealAuditActorGroup,
+  type MealAuditChangeType,
 } from './api/useMealSettingsAndRates'
 import { MealEngineTabs } from './components/MealEngineTabs'
 import { CreateMealRateModal } from './components/CreateMealRateModal'
 import { MonthPickerControl } from '@/features/billing/components/MonthPickerControl'
+import { TablePagination, paginateItems } from '@/components/common/TablePagination'
 
 export const MealSettingsPage: React.FC = () => {
   const location = useLocation()
+  const [searchParams] = useSearchParams()
 
   // Determine active tab from URL path
   const activeTab: 'SETTINGS' | 'BILLING' | 'AUDIT' =
@@ -114,16 +125,48 @@ export const MealSettingsPage: React.FC = () => {
   }
 
   // Audit Logs State
-  const [auditSearch, setAuditSearch] = useState<string>('')
-  const { data: auditLogs = [], isLoading: isAuditLoading } = useMealChangeAuditLogs(50)
+  const [auditSearch, setAuditSearch] = useState<string>(() => searchParams.get('search') || '')
+  const [auditActorGroup, setAuditActorGroup] = useState<MealAuditActorGroup>('ALL')
+  const [auditChangeType, setAuditChangeType] = useState<MealAuditChangeType>('ALL')
+  const [auditMealDate, setAuditMealDate] = useState<string>('')
+  const [auditPage, setAuditPage] = useState<number>(1)
+  const [auditPageSize, setAuditPageSize] = useState<number>(10)
 
-  // Filtered audit logs
-  const filteredAuditLogs = auditLogs.filter(
-    (log) =>
-      log.boarder_name.toLowerCase().includes(auditSearch.toLowerCase()) ||
-      log.boarder_code.toLowerCase().includes(auditSearch.toLowerCase()) ||
-      log.changer_name.toLowerCase().includes(auditSearch.toLowerCase()) ||
-      log.session_changed.toLowerCase().includes(auditSearch.toLowerCase())
+  const {
+    data: auditLogs = [],
+    isLoading: isAuditLoading,
+    isFetching: isAuditFetching,
+    refetch: refetchAuditLogs,
+  } = useMealChangeAuditLogs({ limit: 300 })
+
+  const filteredAuditLogs = useMemo(
+    () =>
+      filterMealAuditLogs(auditLogs, {
+        search: auditSearch,
+        actorGroup: auditActorGroup,
+        changeType: auditChangeType,
+        mealDate: auditMealDate,
+      }),
+    [auditLogs, auditSearch, auditActorGroup, auditChangeType, auditMealDate]
+  )
+
+  const auditStats = useMemo(() => {
+    let turnedOff = 0
+    let turnedOn = 0
+    let byBoarder = 0
+    let byStaff = 0
+    filteredAuditLogs.forEach((l) => {
+      if (l.old_value && !l.new_value) turnedOff++
+      if (!l.old_value && l.new_value) turnedOn++
+      if (classifyMealActorGroup(l.changer_role) === 'BOARDER') byBoarder++
+      else byStaff++
+    })
+    return { turnedOff, turnedOn, byBoarder, byStaff }
+  }, [filteredAuditLogs])
+
+  const paginatedAuditLogs = useMemo(
+    () => paginateItems(filteredAuditLogs, auditPage, auditPageSize),
+    [filteredAuditLogs, auditPage, auditPageSize]
   )
 
   // Handlers
@@ -838,24 +881,135 @@ export const MealSettingsPage: React.FC = () => {
       {activeTab === 'AUDIT' && (
         <div className="space-y-6">
           <div className="glass-card rounded-3xl border border-slate-800 p-6 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-              <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <History className="w-5 h-5 text-indigo-400" />
-                  কাটঅফ ও মিল পরিবর্তন অডিট ট্রেইল
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  বর্ডারদের মিল পরিবর্তন এবং এডমিন ওভাররাইডের অপরিবর্তনীয় টাইমস্ট্যাম্প লগ
-                </p>
+            <div className="border-b border-slate-800 pb-4 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <History className="w-5 h-5 text-indigo-400" />
+                    কাটঅফ ও মিল পরিবর্তন অডিট ট্রেইল
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    কে কখন মিল বন্ধ বা চালু করেছেন (বর্ডার নিজে, ম্যানেজার নাকি এডমিন)—তা সময়সহ অপরিবর্তনীয়ভাবে সংরক্ষিত তালিকা
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => refetchAuditLogs()}
+                    disabled={isAuditFetching}
+                    className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-indigo-500/50 text-xs text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isAuditFetching ? 'animate-spin' : ''}`} />
+                    রিফ্রেশ
+                  </button>
+                </div>
               </div>
 
-              <input
-                type="text"
-                placeholder="বর্ডার নাম, কোড দিয়ে খুঁজুন..."
-                value={auditSearch}
-                onChange={(e) => setAuditSearch(e.target.value)}
-                className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 w-full sm:w-64"
-              />
+              {/* Quick Summary Badges */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-semibold">
+                  মোট রেকর্ড: <strong className="text-white font-mono">{filteredAuditLogs.length}</strong>টি
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 font-semibold">
+                  বন্ধ (অন ➔ অফ): <strong className="font-mono">{auditStats.turnedOff}</strong>টি
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-semibold">
+                  পুনরায় চালু (অফ ➔ অন): <strong className="font-mono">{auditStats.turnedOn}</strong>টি
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-semibold">
+                  বর্ডার নিজে: <strong className="font-mono">{auditStats.byBoarder}</strong>টি
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 font-semibold">
+                  ম্যানেজার / এডমিন: <strong className="font-mono">{auditStats.byStaff}</strong>টি
+                </span>
+              </div>
+
+              {/* Filter Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    placeholder="বর্ডার, কোড, ফ্ল্যাট বা পরিবর্তনকারীর নাম..."
+                    value={auditSearch}
+                    onChange={(e) => {
+                      setAuditSearch(e.target.value)
+                      setAuditPage(1)
+                    }}
+                    className="pl-8 pr-7 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 w-full"
+                  />
+                  {auditSearch && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditSearch('')
+                        setAuditPage(1)
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      title="সার্চ মুছুন"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={auditActorGroup}
+                  onChange={(e) => {
+                    setAuditActorGroup(e.target.value as MealAuditActorGroup)
+                    setAuditPage(1)
+                  }}
+                  aria-label="পরিবর্তনকারী অনুযায়ী ফিল্টার"
+                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 cursor-pointer"
+                >
+                  <option value="ALL">সকল পরিবর্তনকারী (বর্ডার + স্টাফ)</option>
+                  <option value="BOARDER">বর্ডার নিজে (Self-Service)</option>
+                  <option value="MANAGER">ম্যানেজার (Manager)</option>
+                  <option value="ADMIN">এডমিন / সুপার এডমিন</option>
+                  <option value="MEAL_OPERATOR">মিল অপারেটর</option>
+                </select>
+
+                <select
+                  value={auditChangeType}
+                  onChange={(e) => {
+                    setAuditChangeType(e.target.value as MealAuditChangeType)
+                    setAuditPage(1)
+                  }}
+                  aria-label="পরিবর্তনের ধরন অনুযায়ী ফিল্টার"
+                  className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/50 cursor-pointer"
+                >
+                  <option value="ALL">সকল পরিবর্তন (চালু ও বন্ধ)</option>
+                  <option value="TURNED_OFF">মিল বন্ধ করা হয়েছে (অন ➔ অফ)</option>
+                  <option value="TURNED_ON">বন্ধ মিল চালু করা হয়েছে (অফ ➔ অন)</option>
+                </select>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={auditMealDate}
+                    onChange={(e) => {
+                      setAuditMealDate(e.target.value)
+                      setAuditPage(1)
+                    }}
+                    aria-label="খাবারের তারিখ ফিল্টার"
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/50 [color-scheme:dark]"
+                  />
+                  {auditMealDate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuditMealDate('')
+                        setAuditPage(1)
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-400 hover:text-white text-xs"
+                      title="তারিখ ফিল্টার মুছুন"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -866,91 +1020,146 @@ export const MealSettingsPage: React.FC = () => {
                 </div>
               ) : filteredAuditLogs.length === 0 ? (
                 <div className="p-12 text-center text-xs text-slate-400">
-                  কোনো অডিট লগ পাওয়া যায়নি।
+                  নির্বাচিত ফিল্টারে কোনো মিল পরিবর্তন অডিট লগ পাওয়া যায়নি।
                 </div>
               ) : (
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
                     <tr>
-                      <th className="py-3 px-3">তারিখ ও সময়</th>
-                      <th className="py-3 px-3">বর্ডার</th>
+                      <th className="py-3 px-3">পরিবর্তনের সময়</th>
+                      <th className="py-3 px-3">বর্ডার ও খাবারের তারিখ</th>
                       <th className="py-3 px-3 text-center">মিল সেশন</th>
                       <th className="py-3 px-3 text-center">পরিবর্তন</th>
                       <th className="py-3 px-3">পরিবর্তনকারী</th>
-                      <th className="py-3 px-3.5 text-right">টাইপ</th>
+                      <th className="py-3 px-3.5 text-right">ধরন / কারণ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {filteredAuditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-900/40">
-                        <td className="py-3 px-3">
-                          <div className="text-slate-200 font-mono">
-                            {new Date(log.changed_at).toLocaleDateString('bn-BD', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </div>
-                          <div className="text-[10px] text-slate-400 font-mono">
-                            {new Date(log.changed_at).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
-                        </td>
+                    {paginatedAuditLogs.paginatedItems.map((log) => {
+                      const actorGroup = classifyMealActorGroup(log.changer_role)
+                      const actorBadgeClass =
+                        actorGroup === 'BOARDER'
+                          ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                          : actorGroup === 'MANAGER'
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
 
-                        <td className="py-3 px-3">
-                          <div className="font-bold text-white">{log.boarder_name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">
-                            খাবারের তারিখ: {log.meal_date}
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-3 text-center font-mono font-semibold text-slate-300">
-                          {log.session_changed}
-                        </td>
-
-                        <td className="py-3 px-3 text-center">
-                          <span className="font-mono text-[11px] text-slate-400">
-                            {log.old_value ? 'অন' : 'অফ'} ➔{' '}
-                            <span
-                              className={`font-bold ${
-                                log.new_value ? 'text-emerald-400' : 'text-rose-400'
-                              }`}
-                            >
-                              {log.new_value ? 'অন' : 'অফ'}
-                            </span>
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-3">
-                          <div className="font-semibold text-slate-200">{log.changer_name}</div>
-                          <div className="text-[10px] text-indigo-400">{log.changer_role}</div>
-                        </td>
-
-                        <td className="py-3 px-3.5 text-right">
-                          {log.is_override ? (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                                <ShieldAlert className="w-3 h-3 text-amber-400" />
-                                <span>এডমিন ওভাররাইড</span>
-                              </span>
-                              {log.override_reason && (
-                                <p className="text-[10px] text-slate-400 mt-1 max-w-xs ml-auto italic">
-                                  "{log.override_reason}"
-                                </p>
-                              )}
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-900/40">
+                          <td className="py-3 px-3">
+                            <div className="text-slate-200 font-mono">
+                              {new Date(log.changed_at).toLocaleDateString('bn-BD', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
                             </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-500">বর্ডার সেলফ-সার্ভিস</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {new Date(log.changed_at).toLocaleTimeString('bn-BD', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3">
+                            <Link
+                              to={`/boarders/${log.boarder_id}?tab=meals`}
+                              className="font-bold text-white hover:text-indigo-300 transition-colors inline-flex items-center gap-1"
+                            >
+                              <span>{log.boarder_name}</span>
+                              <span className="text-[10px] font-mono text-slate-400 font-normal">
+                                ({log.boarder_code})
+                              </span>
+                            </Link>
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              খাবারের তারিখ: <strong className="text-slate-300">{log.meal_date}</strong>
+                              {log.flat_name ? ` • ${log.flat_name}` : ''}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3 text-center font-semibold text-slate-200">
+                            {getMealSessionLabelBn(log.session_changed)}
+                          </td>
+
+                          <td className="py-3 px-3 text-center">
+                            <span className="font-mono text-[11px] text-slate-400 inline-flex items-center gap-1">
+                              <span className={log.old_value ? 'text-emerald-400/80' : 'text-rose-400/80'}>
+                                {log.old_value ? 'অন' : 'অফ'}
+                              </span>
+                              <span>➔</span>
+                              <span
+                                className={`font-bold px-1.5 py-0.5 rounded ${
+                                  log.new_value
+                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                                }`}
+                              >
+                                {log.new_value ? 'চালু (অন)' : 'বন্ধ (অফ)'}
+                              </span>
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-slate-200">{log.changer_name}</div>
+                            <span
+                              className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold border ${actorBadgeClass}`}
+                            >
+                              {getMealActorRoleLabelBn(log.changer_role)}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-3.5 text-right">
+                            {actorGroup !== 'BOARDER' ? (
+                              <div>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                    log.is_override
+                                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                      : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                  }`}
+                                >
+                                  <ShieldAlert className="w-3 h-3" />
+                                  <span>
+                                    {log.is_override
+                                      ? `${getMealActorRoleLabelBn(log.changer_role)} ওভাররাইড`
+                                      : `${getMealActorRoleLabelBn(log.changer_role)} কর্তৃক পরিবর্তন`}
+                                  </span>
+                                </span>
+                                {log.override_reason && (
+                                  <p className="text-[10px] text-slate-400 mt-1 max-w-xs ml-auto italic">
+                                    "{log.override_reason}"
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-cyan-300/80 font-medium">
+                                বর্ডার সেলফ-সার্ভিস
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               )}
             </div>
+
+            {filteredAuditLogs.length > 0 && (
+              <div className="p-3 border-t border-slate-800">
+                <TablePagination
+                  currentPage={auditPage}
+                  totalItems={filteredAuditLogs.length}
+                  pageSize={auditPageSize}
+                  onPageChange={setAuditPage}
+                  onPageSizeChange={(size) => {
+                    setAuditPageSize(size)
+                    setAuditPage(1)
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
       )}
