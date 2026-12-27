@@ -44,6 +44,7 @@ export interface MealBillingPreviewItem {
   total_amount: number
   already_billed: boolean
   is_staff_free_meal?: boolean
+  boarder_status?: string
 }
 
 export interface MealBillingPreviewResponse {
@@ -322,6 +323,7 @@ export async function calculateClientOptOutBillingPreview(
         boarder_code,
         phone_number,
         admission_date,
+        leaving_date,
         institution,
         status,
         active_allocation:allocations(
@@ -342,7 +344,7 @@ export async function calculateClientOptOutBillingPreview(
           )
         )
       `)
-      .eq('status', 'ACTIVE')
+      .in('status', ['ACTIVE', 'LEFT'])
       .order('full_name', { ascending: true }),
 
     supabase
@@ -424,9 +426,34 @@ export async function calculateClientOptOutBillingPreview(
 
   const boardersList = boardersRes.data || []
   for (const b of boardersList) {
-    const activeAlloc = Array.isArray(b.active_allocation)
-      ? b.active_allocation.find((a: any) => a.status === 'ACTIVE') || b.active_allocation[0]
+    const allAllocs = Array.isArray(b.active_allocation)
+      ? b.active_allocation
       : b.active_allocation
+        ? [b.active_allocation]
+        : []
+
+    // Find allocations overlapping [startDate, endDate] (including ENDED for month-end leavers)
+    const overlappingAllocs = allAllocs.filter((a: any) => {
+      if (!a || (a.status !== 'ACTIVE' && a.status !== 'ENDED')) return false
+      if (a.start_date && a.start_date > endDate) return false
+      if (a.status === 'ACTIVE' && b.status === 'ACTIVE') {
+        return !a.end_date || a.end_date >= startDate
+      }
+      const effEnd = a.end_date || (b as any).leaving_date
+      return Boolean(effEnd && effEnd >= startDate)
+    })
+
+    if (overlappingAllocs.length === 0) continue
+
+    // Sort preferring ACTIVE, then latest end_date
+    overlappingAllocs.sort((x: any, y: any) => {
+      const xr = x.status === 'ACTIVE' ? 0 : 1
+      const yr = y.status === 'ACTIVE' ? 0 : 1
+      if (xr !== yr) return xr - yr
+      return String(y.end_date || '9999-12-31').localeCompare(String(x.end_date || '9999-12-31'))
+    })
+
+    const activeAlloc = overlappingAllocs[0]
 
     const seatObj = Array.isArray((activeAlloc as any)?.seat)
       ? (activeAlloc as any).seat[0]
@@ -436,37 +463,43 @@ export async function calculateClientOptOutBillingPreview(
 
     const flatName = flatObj?.name || roomObj?.name || 'অনির্ধারিত'
 
-    const admitDate = b.admission_date || activeAlloc?.start_date || startDate
-    const allocEndDate = (activeAlloc as any)?.end_date
-
-    // Effective meal dates in this month
-    const effectiveStart = admitDate > startDate ? admitDate : startDate
-    const effectiveEnd = allocEndDate && allocEndDate < endDate ? allocEndDate : endDate
+    // Compute union of active days across overlapping allocations (for mid-month transfers)
+    const activeDaySet = new Set<string>()
+    overlappingAllocs.forEach((alloc: any) => {
+      const aStart = alloc.start_date || b.admission_date || startDate
+      const aEnd =
+        alloc.status === 'ACTIVE' && b.status === 'ACTIVE'
+          ? (alloc.end_date || endDate)
+          : (alloc.end_date || (b as any).leaving_date || endDate)
+      const effStart = aStart > startDate ? aStart : startDate
+      const effEnd = aEnd < endDate ? aEnd : endDate
+      if (effStart <= effEnd) {
+        const [stY, stM, stD] = effStart.split('-').map(Number)
+        const [, , enD] = effEnd.split('-').map(Number)
+        for (let day = stD; day <= enD; day++) {
+          activeDaySet.add(`${stY}-${String(stM).padStart(2, '0')}-${String(day).padStart(2, '0')}`)
+        }
+      }
+    })
 
     let bCount = 0
     let lCount = 0
     let dCount = 0
 
-    if (effectiveStart <= endDate && (!allocEndDate || effectiveStart <= allocEndDate)) {
-      const [stY, stM, stD] = effectiveStart.split('-').map(Number)
-      const [, , enD] = effectiveEnd.split('-').map(Number)
+    activeDaySet.forEach((dStr) => {
+      const sel = selMap.get(`${b.id}_${dStr}`)
 
-      for (let day = stD; day <= enD; day++) {
-        const dStr = `${stY}-${String(stM).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-        const sel = selMap.get(`${b.id}_${dStr}`)
-
-        if (sel) {
-          if (sel.breakfast && bEnabled) bCount++
-          if (sel.lunch && lEnabled) lCount++
-          if (sel.dinner && dEnabled) dCount++
-        } else {
-          // In an Opt-Out mess policy: unrecorded days default to TRUE!
-          if (bEnabled) bCount++
-          if (lEnabled) lCount++
-          if (dEnabled) dCount++
-        }
+      if (sel) {
+        if (sel.breakfast && bEnabled) bCount++
+        if (sel.lunch && lEnabled) lCount++
+        if (sel.dinner && dEnabled) dCount++
+      } else {
+        // In an Opt-Out mess policy: unrecorded days default to TRUE!
+        if (bEnabled) bCount++
+        if (lEnabled) lCount++
+        if (dEnabled) dCount++
       }
-    }
+    })
 
     // Add guest meals for this boarder
     let guestAmount = 0
@@ -537,6 +570,7 @@ export async function calculateClientOptOutBillingPreview(
       total_amount: effectiveTotalAmount,
       already_billed: Boolean(existingCharge),
       is_staff_free_meal: isStaffFree,
+      boarder_status: b.status,
     })
   }
 

@@ -1793,13 +1793,19 @@ export function useBoarder(id?: string) {
         console.warn('Error fetching boarder receipts in useBoarder:', err)
       }
 
+      const hasEverSeatedAlloc =
+        Boolean(activeAlloc) ||
+        (Array.isArray(data.active_allocation) &&
+          data.active_allocation.some((a: any) => a.status === 'ACTIVE' || a.status === 'ENDED')) ||
+        data.status === 'LEFT'
+
       const rawCharges = data.charges || []
-      // Sanity guard: An unseated boarder cannot have legitimate resident mess meal charges
+      // Sanity guard: An unseated applicant/boarder cannot have legitimate resident mess meal charges
       // Also sanitize any legacy duplicate guest meal charge (1664 -> 1560)
       const sanitizedCharges = rawCharges
         .filter((c: any) => {
           if (c.status === 'VOID') return false
-          if (!activeAlloc && c.charge_type === 'MEAL') return false
+          if (!hasEverSeatedAlloc && c.charge_type === 'MEAL') return false
           return true
         })
         .map((c: any) => {

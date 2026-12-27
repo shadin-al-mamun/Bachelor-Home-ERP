@@ -1008,6 +1008,11 @@ export const MonthlyBillGenerationPage: React.FC = () => {
                               title="বোর্ডারের বিস্তারিত মিল রেকর্ড ও উপস্থিতি লেজার দেখুন"
                             >
                               <span>{item.boarder_name}</span>
+                              {item.boarder_status === 'LEFT' && (
+                                <span className="ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                  প্রস্থানকৃত
+                                </span>
+                              )}
                               <ExternalLink className="w-3 h-3 text-slate-500 group-hover:text-emerald-400 opacity-60 group-hover:opacity-100 transition-opacity" />
                             </Link>
                             {item.is_staff_free_meal && (

@@ -23,6 +23,8 @@ export interface BoarderDueSummary {
   advance_balance?: number
   overdue_amount: number
   last_payment_date?: string | null
+  boarder_status?: string | null
+  leaving_date?: string | null
 }
 
 

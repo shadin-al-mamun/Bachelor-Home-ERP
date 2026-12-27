@@ -7,6 +7,7 @@ import { AlertTriangle, LogOut, CheckCircle2, Loader2, AlertCircle, Banknote, Sh
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { formatCurrencyBn, formatDateBn, getDhakaTodayStr } from '@/utils/date'
+import { computeRefundedAmountsFromExpenses } from '@/utils/depositSettlement'
 import { useFinancialAccounts } from '@/features/billing/api/useReceipts'
 import { useRecordExpenseMutation, EXPENSE_CATEGORY_UUIDS } from '@/features/expenses/api/useExpenses'
 
@@ -114,40 +115,12 @@ export const CancelAllocationModal: React.FC<CancelAllocationModalProps> = ({
         const { data: refExpenses } = await query
 
         if (refExpenses && refExpenses.length > 0) {
-          const relevantExpenses = refExpenses.filter((e) => {
-            const desc = (e.description || '').toLowerCase()
-            return (
-              desc.includes('জামানত') ||
-              desc.includes('security deposit') ||
-              desc.includes('রিফান্ড') ||
-              desc.includes('ছাড়পত্র')
-            )
-          })
-
-          const totalDepositVouchers = relevantExpenses
-            .filter((e) => {
-              const desc = (e.description || '').toLowerCase()
-              return desc.includes('জামানত') || desc.includes('security deposit')
-            })
-            .reduce((sum: number, e: any) => sum + Number(e.amount || 0), 0)
-
-          const totalAdvanceVouchers = relevantExpenses
-            .filter((e) => {
-              const desc = (e.description || '').toLowerCase()
-              return desc.includes('অগ্রিম') || desc.includes('অতিরিক্ত জমা')
-            })
-            .reduce((sum: number, e: any) => sum + Number(e.amount || 0), 0)
-
-          const totalGeneralRefunds = relevantExpenses
-            .filter((e) => {
-              const desc = (e.description || '').toLowerCase()
-              return !desc.includes('জামানত') && !desc.includes('security deposit') && !desc.includes('অগ্রিম')
-            })
-            .reduce((sum: number, e: any) => sum + Number(e.amount || 0), 0)
-
-          // Attribute deposit vouchers first
-          alreadyRefundedDeposit = Math.min(securityDeposit, totalDepositVouchers + totalGeneralRefunds)
-          alreadyRefundedAdvance = totalAdvanceVouchers
+          const ded = computeRefundedAmountsFromExpenses(
+            refExpenses,
+            Math.max(securityDeposit, 1000000)
+          )
+          alreadyRefundedDeposit = ded.alreadyRefundedDeposit
+          alreadyRefundedAdvance = ded.alreadyRefundedAdvance
         }
       } catch (err) {
         console.warn('Failed to query existing refund expenses:', err)

@@ -355,8 +355,8 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
         supabase.from('seats').select('id, seat_code, status, room:rooms(id, flat_id)').neq('status', 'INACTIVE'),
         supabase
           .from('allocations')
-          .select('id, seat_id, boarder:boarders(id, boarder_code, full_name, phone_number, status)')
-          .eq('status', 'ACTIVE'),
+          .select('id, seat_id, status, start_date, end_date, created_at, boarder:boarders(id, boarder_code, full_name, phone_number, status, leaving_date)')
+          .in('status', ['ACTIVE', 'ENDED']),
         supabase
           .from('expenses')
           .select('id, flat_id, expense_voucher_no, expense_date, amount, description, category:expense_categories(name)')
@@ -416,11 +416,38 @@ export function useFlatUtilityBillingPreview(billingMonth: string) {
         })
       }
 
-      // Group active boarders by flat
+      // Group overlapping month boarders by flat (picking latest allocation per boarder)
       const flatBoardersMap = new Map<string, FlatResidentItem[]>()
+      const latestAllocByBoarder = new Map<string, any>()
       allocations.forEach((a: any) => {
+        const b = a.boarder
+        if (!b || (b.status !== 'ACTIVE' && b.status !== 'LEFT')) return
+        if (a.start_date && a.start_date > endDate) return
+        const isCurrentActive = a.status === 'ACTIVE' && b.status === 'ACTIVE'
+        const effectiveEnd = a.end_date || b.leaving_date
+        if (isCurrentActive) {
+          if (a.end_date && a.end_date < startDate) return
+        } else if (!effectiveEnd || effectiveEnd < startDate) {
+          return
+        }
+
+        const existing = latestAllocByBoarder.get(b.id)
+        if (!existing) {
+          latestAllocByBoarder.set(b.id, a)
+        } else {
+          const aRank = a.status === 'ACTIVE' ? 0 : 1
+          const eRank = existing.status === 'ACTIVE' ? 0 : 1
+          const aEnd = a.end_date || '9999-12-31'
+          const eEnd = existing.end_date || '9999-12-31'
+          if (aRank < eRank || (aRank === eRank && aEnd > eEnd)) {
+            latestAllocByBoarder.set(b.id, a)
+          }
+        }
+      })
+
+      latestAllocByBoarder.forEach((a: any) => {
         const seatInfo = seatToFlatMap.get(a.seat_id)
-        if (seatInfo && a.boarder && a.boarder.status === 'ACTIVE') {
+        if (seatInfo && a.boarder) {
           const list = flatBoardersMap.get(seatInfo.flatId) || []
           list.push({
             boarder_id: a.boarder.id,
@@ -702,11 +729,25 @@ export function useGenerateBatchFlatUtilityBills() {
 
         if (seatIds.length === 0) continue
 
-        const { data: allocations } = await supabase
+        const monthEndDate = new Date(Number(normMonth.slice(0, 4)), Number(normMonth.slice(5, 7)), 0).getDate()
+        const monthEndStr = `${normMonth.slice(0, 7)}-${String(monthEndDate).padStart(2, '0')}`
+
+        const { data: rawAllocations } = await supabase
           .from('allocations')
-          .select('id, boarder_id, seat_id')
+          .select('id, boarder_id, seat_id, status, start_date, end_date, boarder:boarders(status, leaving_date)')
           .in('seat_id', seatIds)
-          .eq('status', 'ACTIVE')
+          .in('status', ['ACTIVE', 'ENDED'])
+
+        const allocations = (rawAllocations || []).filter((a: any) => {
+          const b = Array.isArray(a.boarder) ? a.boarder[0] : a.boarder
+          if (!b || (b.status !== 'ACTIVE' && b.status !== 'LEFT')) return false
+          if (a.start_date && a.start_date > monthEndStr) return false
+          if (a.status === 'ACTIVE' && b.status === 'ACTIVE') {
+            return !a.end_date || a.end_date >= normMonth
+          }
+          const effectiveEnd = a.end_date || b.leaving_date
+          return Boolean(effectiveEnd && effectiveEnd >= normMonth)
+        })
 
         if (!allocations || allocations.length === 0) continue
 

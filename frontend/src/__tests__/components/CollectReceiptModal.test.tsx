@@ -67,6 +67,9 @@ vi.mock('@/features/boarders/api/useBoarders', () => ({
   useBoarders: () => ({
     data: MOCK_BOARDERS,
   }),
+  useBoarder: () => ({
+    data: undefined,
+  }),
 }))
 
 vi.mock('@/features/billing/api/useBilling', () => ({

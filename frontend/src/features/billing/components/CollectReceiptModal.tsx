@@ -14,7 +14,13 @@ import {
 } from '../api/useReceipts'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { useBoarderDuesSummary } from '../api/useBilling'
-import { useBoarders } from '@/features/boarders/api/useBoarders'
+import { isSupabaseConfigured } from '@/lib/supabaseClient'
+import { useBoarders, useBoarder, type BoarderWithRelations } from '@/features/boarders/api/useBoarders'
+import {
+  buildCollectibleBoardersList,
+  fetchBoarderDepositSettlementSummary,
+  type BoarderDepositSettlementSummary,
+} from '@/utils/depositSettlement'
 import { ReceiptPrintView } from './ReceiptPrintView'
 import { formatCurrencyBn } from '@/utils/date'
 import type { PaymentMethod } from '@/types/database'
@@ -75,7 +81,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   onClose,
   preSelectedBoarderId,
 }) => {
-  const { data: boarders = [] } = useBoarders({ status: 'ACTIVE' })
+  const { data: allBoarders = [] } = useBoarders()
   const { data: accounts = [] } = useFinancialAccounts()
   const { getAccountBalance } = useLiveAccountBalanceMap(accounts, isOpen)
   const { data: duesList = [] } = useBoarderDuesSummary()
@@ -88,6 +94,68 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
 
   const [boarderId, setBoarderId] = useState(preSelectedBoarderId || '')
   const [boarderSearch, setBoarderSearch] = useState('')
+  const { data: selectedBoarderDetail } = useBoarder(boarderId || undefined)
+
+  const duesMap = useMemo(() => {
+    const map = new Map<string, (typeof duesList)[0]>()
+    duesList.forEach((d) => map.set(d.boarder_id, d))
+    return map
+  }, [duesList])
+
+  const duesBoarderIdsWithDue = useMemo(() => {
+    const set = new Set<string>()
+    duesList.forEach((d) => {
+      if (Number(d.outstanding_due || 0) > 0) set.add(d.boarder_id)
+    })
+    return set
+  }, [duesList])
+
+  // Merge LEFT boarders from duesList so managers also see departed boarders from their flats
+  const mergedKnownBoarders = useMemo(() => {
+    const byId = new Map<string, any>()
+    allBoarders.forEach((b) => byId.set(b.id, b))
+    duesList.forEach((d) => {
+      if (!byId.has(d.boarder_id) && d.boarder_status === 'LEFT') {
+        byId.set(d.boarder_id, {
+          id: d.boarder_id,
+          boarder_code: d.boarder_code,
+          full_name: d.full_name,
+          phone_number: d.phone_number,
+          photo_url: d.photo_url || undefined,
+          status: 'LEFT',
+          leaving_date: d.leaving_date || undefined,
+          active_allocation: d.flat_code
+            ? {
+                seat: {
+                  seat_code: d.seat_code || '',
+                  seat_name: d.seat_name || '',
+                  room: {
+                    flat: {
+                      flat_code: d.flat_code,
+                      name: d.flat_name || d.flat_code,
+                    },
+                  },
+                },
+              }
+            : null,
+        } as unknown as BoarderWithRelations)
+      }
+    })
+    return Array.from(byId.values())
+  }, [allBoarders, duesList])
+
+  const boarders = useMemo(
+    () =>
+      buildCollectibleBoardersList({
+        allBoarders: mergedKnownBoarders,
+        duesBoarderIdsWithDue,
+        preSelectedBoarderId,
+        searchQuery: boarderSearch,
+        extraSelectedBoarder: selectedBoarderDetail || null,
+      }),
+    [mergedKnownBoarders, duesBoarderIdsWithDue, preSelectedBoarderId, boarderSearch, selectedBoarderDetail]
+  )
+
   const filteredBoarders = useMemo(
     () => filterBoardersByQuery(boarders, boarderSearch),
     [boarders, boarderSearch]
@@ -98,24 +166,55 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
   // Authoritative full charges query for selected boarder to ensure 100% ledger harmony with Portal
   const { data: allBoarderCharges = [] } = useBoarderAllCharges(boarderId)
 
-  const duesMap = useMemo(() => {
-    const map = new Map<string, (typeof duesList)[0]>()
-    duesList.forEach((d) => map.set(d.boarder_id, d))
-    return map
-  }, [duesList])
-
   const boarderDueSummary = useMemo(() => {
     return boarderId ? duesMap.get(boarderId) : undefined
   }, [boarderId, duesMap])
 
   const selectedBoarder = useMemo(() => {
-    return boarders.find((b) => b.id === boarderId)
-  }, [boarders, boarderId])
+    return (
+      selectedBoarderDetail ||
+      boarders.find((b) => b.id === boarderId) ||
+      mergedKnownBoarders.find((b) => b.id === boarderId)
+    )
+  }, [selectedBoarderDetail, boarders, mergedKnownBoarders, boarderId])
 
-  // Security Deposit Reserve Computation
+  const [settlementSummary, setSettlementSummary] = useState<BoarderDepositSettlementSummary | null>(null)
+
+  useEffect(() => {
+    let active = true
+    if (!isOpen || !boarderId || !isSupabaseConfigured) {
+      setSettlementSummary(null)
+      return
+    }
+    fetchBoarderDepositSettlementSummary({
+      boarderId,
+      boarderCode: selectedBoarder?.boarder_code,
+      boarderName: selectedBoarder?.full_name,
+    })
+      .then((res) => {
+        if (active) setSettlementSummary(res)
+      })
+      .catch(() => {
+        if (active) setSettlementSummary(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [isOpen, boarderId, selectedBoarder?.boarder_code, selectedBoarder?.full_name])
+
+  // Security Deposit Reserve Computation (deducts both deposit adjustments & refunded cash vouchers)
   const depositDetails = useMemo(() => {
     if (!boarderId || !selectedBoarder) {
       return { totalDeposit: 0, adjustedDeposit: 0, availableDeposit: 0 }
+    }
+
+    if (settlementSummary && settlementSummary.boarderId === boarderId) {
+      return {
+        targetDeposit: settlementSummary.allocSecurityDeposit,
+        totalDeposit: settlementSummary.receiptPaidDeposit,
+        adjustedDeposit: settlementSummary.receiptAdjustedDeposit + settlementSummary.alreadyRefundedDeposit,
+        availableDeposit: settlementSummary.availableDeposit,
+      }
     }
 
     const allocDeposit = Number(selectedBoarder.active_allocation?.security_deposit) || 0
@@ -138,7 +237,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
       adjustedDeposit,
       availableDeposit,
     }
-  }, [boarderId, selectedBoarder, boarderReceipts])
+  }, [boarderId, selectedBoarder, boarderReceipts, settlementSummary])
 
   const [isAdjustingFromDeposit, setIsAdjustingFromDeposit] = useState(false)
   const [depositAdjustAmount, setDepositAdjustAmount] = useState<number | ''>('')
@@ -583,7 +682,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                 <span className="text-[11px] text-slate-400">
                   {boarderSearch.trim()
                     ? `পাওয়া গেছে: ${filteredBoarders.length} / ${boarders.length} জন`
-                    : `মোট সক্রিয় বর্ডার: ${boarders.length} জন`}
+                    : `তালিকাভুক্ত বর্ডার: ${boarders.length} জন (সক্রিয় ও বকেয়াদার প্রস্থানকৃত)`}
                 </span>
               </div>
               <div className="relative">
@@ -594,7 +693,14 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                   onChange={(e) => {
                     const val = e.target.value
                     setBoarderSearch(val)
-                    const matches = filterBoardersByQuery(boarders, val)
+                    const searchableList = buildCollectibleBoardersList({
+                      allBoarders: mergedKnownBoarders,
+                      duesBoarderIdsWithDue,
+                      preSelectedBoarderId,
+                      searchQuery: val,
+                      extraSelectedBoarder: selectedBoarderDetail || null,
+                    })
+                    const matches = filterBoardersByQuery(searchableList, val)
                     if (val.trim() && matches.length === 1) {
                       setBoarderId(matches[0].id)
                     }
@@ -626,7 +732,7 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                           : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-primary-500/50 hover:text-white'
                       }`}
                     >
-                      {b.full_name} ({b.boarder_code})
+                      {b.full_name} ({b.boarder_code}){b.status === 'LEFT' ? ' [প্রস্থানকৃত]' : ''}
                     </button>
                   ))}
                 </div>
@@ -653,7 +759,8 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                 </option>
                 {selectedBoarder && !filteredBoarders.some((b) => b.id === selectedBoarder.id) && (
                   <option value={selectedBoarder.id}>
-                    {selectedBoarder.full_name} ({selectedBoarder.boarder_code}){' '}
+                    {selectedBoarder.full_name} ({selectedBoarder.boarder_code})
+                    {selectedBoarder.status === 'LEFT' ? ' [প্রস্থানকৃত]' : ''}{' '}
                     {(duesMap.get(selectedBoarder.id)?.outstanding_due || 0) > 0
                       ? `— বকেয়া: ৳${(duesMap.get(selectedBoarder.id)?.outstanding_due || 0).toLocaleString('en-IN')}`
                       : '— পরিশোধিত'}
@@ -663,7 +770,8 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                   const due = duesMap.get(b.id)?.outstanding_due || 0
                   return (
                     <option key={b.id} value={b.id}>
-                      {b.full_name} ({b.boarder_code}) {due > 0 ? `— বকেয়া: ৳${due.toLocaleString('en-IN')}` : '— পরিশোধিত'}
+                      {b.full_name} ({b.boarder_code}){b.status === 'LEFT' ? ' [প্রস্থানকৃত]' : ''}{' '}
+                      {due > 0 ? `— বকেয়া: ৳${due.toLocaleString('en-IN')}` : '— পরিশোধিত'}
                     </option>
                   )
                 })}
@@ -725,15 +833,21 @@ export const CollectReceiptModal: React.FC<CollectReceiptModalProps> = ({
                     <User className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-white text-sm">{selectedBoarder.full_name}</span>
                       <span className="px-2 py-0.5 bg-slate-800 text-slate-300 border border-slate-700 rounded-md font-mono text-[11px] font-semibold">
                         আইডি: {selectedBoarder.boarder_code}
                       </span>
+                      {selectedBoarder.status === 'LEFT' && (
+                        <span className="px-2 py-0.5 bg-amber-500/15 text-amber-300 border border-amber-500/30 rounded-md text-[10px] font-bold">
+                          প্রস্থানকৃত
+                        </span>
+                      )}
                     </div>
                     <span className="text-[11px] text-slate-400">
                       মোবাইল: {selectedBoarder.phone_number || 'নেই'}
-                      {boarderDueSummary?.seat_name && ` | সিট: ${boarderDueSummary.seat_name}`}
+                      {boarderDueSummary?.seat_code &&
+                        ` | ${selectedBoarder.status === 'LEFT' ? 'পূর্বের সিট: ' : 'সিট: '}${boarderDueSummary.seat_code}`}
                       {boarderDueSummary?.flat_name && ` (${boarderDueSummary.flat_name})`}
                     </span>
                   </div>

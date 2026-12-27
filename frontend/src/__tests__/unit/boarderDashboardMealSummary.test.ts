@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { computeOptOutMonthMealSummary, computeOptOutMonthMealForecast } from '@/utils/mealSummary'
+import {
+  computeOptOutMonthMealSummary,
+  computeOptOutMonthMealForecast,
+  getPortalMealSelectionsRange,
+} from '@/utils/mealSummary'
 
 describe('boarderDashboardMealSummary (Opt-Out month summary)', () => {
   it('counts unrecorded resident days up to today using Opt-Out default when meal_selections is empty', () => {
@@ -82,5 +86,25 @@ describe('boarderDashboardMealSummary (Opt-Out month summary)', () => {
     // Full December (31 days): 31 * 2.5 - 0.5 (Dec 6 breakfast off) = 77 meals; 31 * 130 - 26 = 4004
     expect(forecast.totalCompletedMeals).toBe(77)
     expect(forecast.totalCalculatedCost).toBe(4004)
+  })
+
+  it('getPortalMealSelectionsRange covers the full current month from day 1 plus cross-month buffer', () => {
+    // Late month (Dec 27): includes Dec 1..24 opt-outs AND extends 14 days into Jan
+    expect(getPortalMealSelectionsRange('2026-12-27')).toEqual({
+      startDate: '2026-12-01',
+      endDate: '2027-01-10',
+    })
+
+    // Early month (Dec 1): includes 2 days prior AND extends through Dec 31 for full-month forecast
+    expect(getPortalMealSelectionsRange('2026-12-01')).toEqual({
+      startDate: '2026-11-29',
+      endDate: '2026-12-31',
+    })
+
+    // Mid-month (Feb 15, non-leap year): covers Feb 1..28/Mar 1
+    expect(getPortalMealSelectionsRange('2027-02-15')).toEqual({
+      startDate: '2027-02-01',
+      endDate: '2027-03-01',
+    })
   })
 })

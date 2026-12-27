@@ -7,6 +7,7 @@ import {
 import { useFlats } from '@/features/accommodation/api/useAccommodation'
 import { useOwnerDashboard } from '@/features/dashboard/api/useOwnerDashboard'
 import { CollectReceiptModal } from './components/CollectReceiptModal'
+import { DepositSettlementModal } from './components/DepositSettlementModal'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { Button } from '@/components/common/Button'
 import { Badge } from '@/components/common/Badge'
@@ -84,6 +85,11 @@ export const BoarderDuesPage: React.FC = () => {
   // Modals state
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(false)
   const [collectBoarderId, setCollectBoarderId] = useState<string | undefined>(undefined)
+  const [settlementTarget, setSettlementTarget] = useState<{
+    boarderId: string
+    boarderName: string
+    boarderCode: string
+  } | null>(null)
 
   const filters: DuesFilters = {
     search: search.trim() || undefined,
@@ -473,9 +479,14 @@ export const BoarderDuesPage: React.FC = () => {
                           <div>
                             <Link
                               to={`/boarders/${row.boarder_id}`}
-                              className="font-bold text-white hover:text-primary-400 transition-colors flex items-center gap-1"
+                              className="font-bold text-white hover:text-primary-400 transition-colors flex items-center gap-1.5 flex-wrap"
                             >
                               {row.full_name}
+                              {row.boarder_status === 'LEFT' && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                  প্রস্থানকৃত
+                                </span>
+                              )}
                               <ExternalLink className="w-3 h-3 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </Link>
                             <span className="text-[11px] text-slate-400 font-mono block">
@@ -587,7 +598,41 @@ export const BoarderDuesPage: React.FC = () => {
                                 <Receipt className="w-3.5 h-3.5 mr-1" />
                                 ভাড়া আদায়
                               </Button>
+                              {row.boarder_status === 'LEFT' && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    setSettlementTarget({
+                                      boarderId: row.boarder_id,
+                                      boarderName: row.full_name,
+                                      boarderCode: row.boarder_code,
+                                    })
+                                  }
+                                  className="h-8 px-2.5 text-xs border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20 font-semibold"
+                                  title="জামানত দিয়ে বকেয়া সমন্বয় ও বাকি টাকা রিফান্ড করুন"
+                                >
+                                  জামানত নিষ্পত্তি
+                                </Button>
+                              )}
                             </>
+                          )}
+                          {!hasDue && row.boarder_status === 'LEFT' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setSettlementTarget({
+                                  boarderId: row.boarder_id,
+                                  boarderName: row.full_name,
+                                  boarderCode: row.boarder_code,
+                                })
+                              }
+                              className="h-8 px-2.5 text-xs border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20 font-semibold"
+                              title="জামানত ও অগ্রিম রিফান্ড / নিষ্পত্তি যাচাই করুন"
+                            >
+                              জামানত নিষ্পত্তি
+                            </Button>
                           )}
                         </div>
                       </td>
@@ -608,6 +653,21 @@ export const BoarderDuesPage: React.FC = () => {
           refetch()
         }}
         preSelectedBoarderId={collectBoarderId}
+      />
+
+      <DepositSettlementModal
+        isOpen={Boolean(settlementTarget)}
+        onClose={() => {
+          setSettlementTarget(null)
+          refetch()
+        }}
+        boarderId={settlementTarget?.boarderId}
+        boarderName={settlementTarget?.boarderName}
+        boarderCode={settlementTarget?.boarderCode}
+        onOpenCollectReceipt={(bId) => {
+          setCollectBoarderId(bId)
+          setIsCollectModalOpen(true)
+        }}
       />
     </div>
   )

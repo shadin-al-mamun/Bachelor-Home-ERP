@@ -43,7 +43,7 @@ import { formatCurrencyBn, formatDateBn } from '@/utils/date'
 import { useCurrentBoarder, pickFlatAssignedManagers, type FlatManagerContact } from '@/features/boarders/api/useCurrentBoarder'
 import { getStoredReceipts, type ExtendedReceipt } from '@/features/billing/api/useReceipts'
 import { decomposeReceiptAmounts, isDepositChargeRecord } from '@/utils/receiptClassification'
-import { computeOptOutMonthMealSummary } from '@/utils/mealSummary'
+import { computeOptOutMonthMealSummary, getPortalMealSelectionsRange } from '@/utils/mealSummary'
 import { ReceiptPrintView } from '@/features/billing/components/ReceiptPrintView'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { BookGuestMealModal } from '@/features/meals/components/BookGuestMealModal'
@@ -309,14 +309,24 @@ export const BoarderDashboardPage: React.FC = () => {
   const outstandingDue = Math.max(0, totalBilled - totalPaid)
   const advanceBalance = Math.max(0, totalPaid - totalBilled)
 
+  const currentMonthStr = todayStr.slice(0, 7)
   const mealBillCharges = sanitizedBoarderCharges
-    .filter((c) => c.charge_type === 'MEAL')
+    .filter(
+      (c) =>
+        c.charge_type === 'MEAL' &&
+        (!c.billing_month || String(c.billing_month).startsWith(currentMonthStr))
+    )
     .reduce((sum, c) => sum + (Number(c.amount) || 0), 0)
 
   // 3. Meal selections, guest meals & cutoff status
   const { data: settings } = useMealSettings()
   const { data: rates } = useActiveMealRates()
-  const { data: selections = [] } = useBoarderMealSelections(activeBoarderId)
+  const mealSelectionRange = React.useMemo(() => getPortalMealSelectionsRange(todayStr), [todayStr])
+  const { data: selections = [] } = useBoarderMealSelections(
+    activeBoarderId,
+    mealSelectionRange.startDate,
+    mealSelectionRange.endDate
+  )
   const toggleMutation = useToggleMealMutation()
   const [toastMessage, setToastMessage] = React.useState<string | null>(null)
 

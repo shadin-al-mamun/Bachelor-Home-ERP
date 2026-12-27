@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { useAuthStore } from '@/app/store/useAuthStore'
 import { isScopedManager, canManagerAccessFlat } from '@/utils/managerScoping'
+import { getPortalMealSelectionsRange } from '@/utils/mealSummary'
 import {
   updateOwnerDashboardMealMetrics,
   updateOwnerDashboardMealBatch,
@@ -532,8 +533,9 @@ export function useBoarderMealSelections(
   endDate?: string
 ) {
   const targetBoarder = boarderId || 'bdr-101'
-  const targetStart = startDate || formatDhakaDate(new Date(Date.now() - 86400000 * 2))
-  const targetEnd = endDate || formatDhakaDate(new Date(Date.now() + 86400000 * 14))
+  const defaultRange = getPortalMealSelectionsRange(formatDhakaDate(getDhakaNow()))
+  const targetStart = startDate || defaultRange.startDate
+  const targetEnd = endDate || defaultRange.endDate
 
   return useQuery({
     queryKey: ['boarder-meal-selections', targetBoarder, targetStart, targetEnd],

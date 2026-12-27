@@ -892,6 +892,9 @@ export function useRecordReceiptMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder-receipts'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-all-charges-modal'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-deposit-settlement'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-dues-for-cancellation'] })
     },
   })
 }
@@ -939,6 +942,9 @@ export function useVoidReceiptMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder-receipts'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-all-charges-modal'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-deposit-settlement'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-dues-for-cancellation'] })
     },
   })
 }
@@ -1040,6 +1046,9 @@ export function useSuperAdminUpdateReceiptMutation() {
       queryClient.invalidateQueries({ queryKey: ['boarder'] })
       queryClient.invalidateQueries({ queryKey: ['boarders'] })
       queryClient.invalidateQueries({ queryKey: ['boarder-receipts'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-all-charges-modal'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-deposit-settlement'] })
+      queryClient.invalidateQueries({ queryKey: ['boarder-dues-for-cancellation'] })
     },
   })
 }

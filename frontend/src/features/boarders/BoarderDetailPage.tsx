@@ -38,6 +38,8 @@ import { SendNoticeModal } from '@/features/notices/components/SendNoticeModal'
 import { AdminResetPasswordModal } from '@/features/governance/components/AdminResetPasswordModal'
 import { EditChargeModal } from '@/features/billing/components/EditChargeModal'
 import { VoidReceiptModal } from '@/features/billing/components/VoidReceiptModal'
+import { DepositSettlementModal } from '@/features/billing/components/DepositSettlementModal'
+import { CollectReceiptModal } from '@/features/billing/components/CollectReceiptModal'
 import type { ExtendedReceipt } from '@/features/billing/api/useReceipts'
 import { isDepositChargeRecord } from '@/utils/receiptClassification'
 import type { BoarderCharge } from '@/types/database'
@@ -74,6 +76,8 @@ export const BoarderDetailPage: React.FC = () => {
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false)
   const [editingCharge, setEditingCharge] = useState<BoarderCharge | null>(null)
   const [voidingDepositReceipt, setVoidingDepositReceipt] = useState<ExtendedReceipt | null>(null)
+  const [isSettlementOpen, setIsSettlementOpen] = useState(false)
+  const [isCollectReceiptOpen, setIsCollectReceiptOpen] = useState(false)
 
   useEffect(() => {
     if (boarder?.nid_document_url) {
@@ -217,6 +221,17 @@ export const BoarderDetailPage: React.FC = () => {
               >
                 <BedDouble className="w-3.5 h-3.5 mr-1.5" />
                 {boarder.status === 'LEFT' ? 'পুনরায় সিট দিন' : 'সিট বরাদ্দ দিন'}
+              </Button>
+            )}
+            {boarder.status === 'LEFT' && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsSettlementOpen(true)}
+                className="border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20 text-xs shadow-sm font-semibold"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
+                জামানত ও বকেয়া নিষ্পত্তি
               </Button>
             )}
             {(profile?.role === 'SUPER_ADMIN' || profile?.role === 'ADMIN' || profile?.role === 'MANAGER' || !profile?.role) && (
@@ -700,16 +715,28 @@ export const BoarderDetailPage: React.FC = () => {
                 <Receipt className="w-4 h-4 text-emerald-400" />
                 মাসিক চার্জ ও ইনভয়েস বিবরণ
               </h3>
-              <Link to={`/billing/receipts?boarderId=${boarder.id}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                {boarder.status === 'LEFT' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsSettlementOpen(true)}
+                    className="text-xs border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20 font-semibold"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 mr-1" />
+                    জামানত নিষ্পত্তি
+                  </Button>
+                )}
                 <Button
                   variant="primary"
                   size="sm"
+                  onClick={() => setIsCollectReceiptOpen(true)}
                   className="text-xs bg-emerald-600 hover:bg-emerald-500 shadow-sm"
                 >
                   <Receipt className="w-3.5 h-3.5 mr-1" />
                   টাকা জমা নিন (Collect Receipt)
                 </Button>
-              </Link>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -890,6 +917,23 @@ export const BoarderDetailPage: React.FC = () => {
         isOpen={Boolean(voidingDepositReceipt)}
         onClose={() => setVoidingDepositReceipt(null)}
         receipt={voidingDepositReceipt}
+      />
+
+      {/* Departed Boarder Deposit Settlement Modal */}
+      <DepositSettlementModal
+        isOpen={isSettlementOpen}
+        onClose={() => setIsSettlementOpen(false)}
+        boarderId={boarder.id}
+        boarderName={boarder.full_name}
+        boarderCode={boarder.boarder_code}
+        onOpenCollectReceipt={() => setIsCollectReceiptOpen(true)}
+      />
+
+      {/* Direct Receipt Collection Modal */}
+      <CollectReceiptModal
+        isOpen={isCollectReceiptOpen}
+        onClose={() => setIsCollectReceiptOpen(false)}
+        preSelectedBoarderId={boarder.id}
       />
     </div>
   )

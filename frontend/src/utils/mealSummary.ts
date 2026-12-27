@@ -46,6 +46,36 @@ export function getMonthLastDateStr(yearMonth: string): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
 }
 
+function shiftIsoDateDays(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return dateStr
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
+  return dt.toISOString().slice(0, 10)
+}
+
+/**
+ * Returns a [startDate, endDate] query range covering BOTH:
+ * - The full current billing month (YYYY-MM-01 .. YYYY-MM-lastDay) so all
+ *   Opt-Out records from the 1st of the month onward are always included, AND
+ * - At least [today - 2 days, today + 14 days] for cross-month date strips/toggles.
+ */
+export function getPortalMealSelectionsRange(todayStr: string): {
+  startDate: string
+  endDate: string
+} {
+  const safeToday = todayStr.slice(0, 10)
+  const monthPrefix = safeToday.slice(0, 7)
+  const monthStart = `${monthPrefix}-01`
+  const monthEnd = getMonthLastDateStr(monthPrefix)
+  const twoDaysAgo = shiftIsoDateDays(safeToday, -2)
+  const fourteenDaysAhead = shiftIsoDateDays(safeToday, 14)
+
+  return {
+    startDate: twoDaysAgo < monthStart ? twoDaysAgo : monthStart,
+    endDate: fourteenDaysAhead > monthEnd ? fourteenDaysAhead : monthEnd,
+  }
+}
+
 /**
  * Computes current-month Opt-Out meal count & cost from month/admission start
  * up to maxDateStr (defaults to todayStr, or month-end when computing forecast).

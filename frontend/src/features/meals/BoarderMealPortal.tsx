@@ -24,7 +24,7 @@ import {
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { isPhoneMatch } from '@/utils/phone'
 import { formatCurrencyBn } from '@/utils/date'
-import { computeOptOutMonthMealForecast } from '@/utils/mealSummary'
+import { computeOptOutMonthMealForecast, getPortalMealSelectionsRange } from '@/utils/mealSummary'
 import { useCurrentBoarder } from '@/features/boarders/api/useCurrentBoarder'
 import {
   getDhakaNow,
@@ -77,10 +77,15 @@ export const BoarderMealPortal: React.FC = () => {
   const { data: settings } = useMealSettings()
   const { data: rates } = useActiveMealRates()
   const { data: boarders = [] } = useMealBoardersList()
+  const mealSelectionRange = React.useMemo(() => getPortalMealSelectionsRange(todayStr), [todayStr])
   const {
     data: selections = [],
     isLoading,
-  } = useBoarderMealSelections(selectedBoarderId)
+  } = useBoarderMealSelections(
+    selectedBoarderId,
+    mealSelectionRange.startDate,
+    mealSelectionRange.endDate
+  )
 
   // Fetch live organization settings for latest weekly meal menu
   const { data: orgSettings } = useQuery({
