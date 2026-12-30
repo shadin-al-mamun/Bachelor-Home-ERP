@@ -258,6 +258,7 @@ export interface MealAuditQueryOptions {
   limit?: number
   boarderId?: string
   mealDate?: string
+  enabled?: boolean
 }
 
 export interface MealAuditFilterParams {
@@ -381,6 +382,7 @@ export function useMealChangeAuditLogs(limitOrOptions: number | MealAuditQueryOp
 
   return useQuery({
     queryKey: ['meal-change-audit-logs', limit, boarderId || null, mealDate || null],
+    enabled: opts.enabled ?? true,
     queryFn: async (): Promise<MealChangeAuditItem[]> => {
       if (!isSupabaseConfigured) {
         return MOCK_AUDIT_LOGS.filter((item) => {

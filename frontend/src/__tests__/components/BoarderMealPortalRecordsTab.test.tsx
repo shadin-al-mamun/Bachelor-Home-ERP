@@ -101,8 +101,9 @@ describe('BoarderMealPortal Monthly Meal Records Tab', () => {
 
     expect(screen.getByText('বোর্ডারের মাসিক মিল রেকর্ড ও উপস্থিতি লেজার')).toBeInTheDocument()
     expect(screen.getByText(/দৈনিক মিল রেকর্ড ও বিস্তারিত বিবরণী/)).toBeInTheDocument()
-    // Read-only portal guarantees staff-only override button & admin audit link are hidden
+    // Read-only portal guarantees staff-only override button, admin audit link & meal audit history section are hidden
     expect(screen.queryByText(/Staff Override/)).not.toBeInTheDocument()
     expect(screen.queryByText(/সম্পূর্ণ অডিট লগ/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/মিল অন\/অফ পরিবর্তন ইতিহাস/)).not.toBeInTheDocument()
   })
 })

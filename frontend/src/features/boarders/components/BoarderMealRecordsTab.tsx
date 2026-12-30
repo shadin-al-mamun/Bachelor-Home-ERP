@@ -93,6 +93,7 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
   const { data: boarderAuditLogs = [], isLoading: isBoarderAuditLoading } = useMealChangeAuditLogs({
     boarderId: boarder.id,
     limit: 120,
+    enabled: !isPortalView,
   })
 
   const visibleAuditLogs = useMemo(() => {
@@ -943,7 +944,8 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
         </div>
       </div>
 
-      {/* Boarder Meal Change Audit History (Who turned meals ON/OFF & When) */}
+      {/* Boarder Meal Change Audit History (Who turned meals ON/OFF & When — Staff/Admin only) */}
+      {!isPortalView && (
       <div className="glass-card rounded-2xl border border-slate-800 bg-slate-900/40 overflow-hidden">
         <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -963,14 +965,12 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
             >
               {showAllAuditMonths ? `শুধু ${selectedMonth} দেখুন` : 'সকল মাসের ইতিহাস দেখুন'}
             </button>
-            {!isPortalView && (
-              <Link
-                to={`/meals/audit?search=${encodeURIComponent(boarder.boarder_code)}`}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20"
-              >
-                সম্পূর্ণ অডিট লগ ➔
-              </Link>
-            )}
+            <Link
+              to={`/meals/audit?search=${encodeURIComponent(boarder.boarder_code)}`}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20"
+            >
+              সম্পূর্ণ অডিট লগ ➔
+            </Link>
           </div>
         </div>
 
@@ -1061,6 +1061,7 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Staff Override Modal */}
       {overrideModal.isOpen && (
