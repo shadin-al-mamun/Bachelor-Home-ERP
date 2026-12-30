@@ -5,6 +5,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '../../../lib/supabaseClient'
+import { fetchAllSupabaseRows } from '@/utils/supabasePagination'
 import { getStoredBoarders } from '../../boarders/api/useBoarders'
 import { getStoredReceipts } from '../../billing/api/useReceipts'
 import { decomposeReceiptAmounts } from '@/utils/receiptClassification'
@@ -204,9 +205,13 @@ export function useReportsData(filters: ReportFilterState) {
 
       // 0. Boarders & Profiles Directory Query
       // Direct select on boarders and profiles prevents missing names due to PostgREST relationship quirks
-      const boardersQuery = supabase
-        .from('boarders')
-        .select('id, user_id, full_name, boarder_code, phone_number, admission_date, institution, status')
+      const boardersQuery = fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from('boarders')
+          .select('id, user_id, full_name, boarder_code, phone_number, admission_date, institution, status')
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
 
       const profilesQuery = supabase
         .from('profiles')
@@ -215,35 +220,39 @@ export function useReportsData(filters: ReportFilterState) {
       // 1. Receipts Query (widen UTC bounds by ±1 day so Asia/Dhaka +06:00 boundary receipts are always captured)
       const widenedReceiptStart = shiftDateByDays(startDate, -1)
       const widenedReceiptEnd = shiftDateByDays(endDate, 1)
-      let receiptsQuery = supabase
-        .from('receipts')
-        .select(`
-          id,
-          receipt_number,
-          receipt_date,
-          amount,
-          payment_method,
-          destination_account_id,
-          received_by,
-          is_void,
-          void_reason,
-          void_by,
-          void_at,
-          remarks,
-          transaction_reference,
-          boarder_id,
-          boarder:boarders(id, full_name, boarder_code, phone_number),
-          account:financial_accounts(id, account_name, account_type),
-          collector:profiles!receipts_received_by_fkey(id, full_name),
-          void_user:profiles!receipts_void_by_fkey(id, full_name),
-          receipt_items(id, head_code, head_name, amount, description)
-        `)
-        .gte('receipt_date', `${widenedReceiptStart}T00:00:00Z`)
-        .lte('receipt_date', `${widenedReceiptEnd}T23:59:59Z`)
-        .order('receipt_date', { ascending: false })
+      const receiptsQuery = fetchAllSupabaseRows((from, to) => {
+        let q = supabase
+          .from('receipts')
+          .select(`
+            id,
+            receipt_number,
+            receipt_date,
+            amount,
+            payment_method,
+            destination_account_id,
+            received_by,
+            is_void,
+            void_reason,
+            void_by,
+            void_at,
+            remarks,
+            transaction_reference,
+            boarder_id,
+            boarder:boarders(id, full_name, boarder_code, phone_number),
+            account:financial_accounts(id, account_name, account_type),
+            collector:profiles!receipts_received_by_fkey(id, full_name),
+            void_user:profiles!receipts_void_by_fkey(id, full_name),
+            receipt_items(id, head_code, head_name, amount, description)
+          `)
+          .gte('receipt_date', `${widenedReceiptStart}T00:00:00Z`)
+          .lte('receipt_date', `${widenedReceiptEnd}T23:59:59Z`)
+          .order('receipt_date', { ascending: false })
+          .order('id', { ascending: true })
 
-      if (managerId) receiptsQuery = receiptsQuery.eq('received_by', managerId)
-      if (accountId) receiptsQuery = receiptsQuery.eq('destination_account_id', accountId)
+        if (managerId) q = q.eq('received_by', managerId)
+        if (accountId) q = q.eq('destination_account_id', accountId)
+        return q.range(from, to)
+      })
 
       // 2. Expenses Query
       let expensesQuery = supabase
@@ -301,40 +310,48 @@ export function useReportsData(filters: ReportFilterState) {
       if (managerId) incomesQuery = incomesQuery.eq('received_by', managerId)
       if (accountId) incomesQuery = incomesQuery.eq('destination_account_id', accountId)
 
-      // 4. Boarder Charges & Dues Query
-      const chargesQuery = supabase
-        .from('boarder_charges')
-        .select(`
-          id,
-          boarder_id,
-          charge_type,
-          billing_month,
-          amount,
-          paid_amount,
-          due_amount,
-          status,
-          due_date,
-          description,
-          boarder:boarders(id, full_name, boarder_code, phone_number)
-        `)
-        .order('due_date', { ascending: true })
+      // 4. Boarder Charges & Dues Query (paginated beyond 1000-row cap)
+      const chargesQuery = fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from('boarder_charges')
+          .select(`
+            id,
+            boarder_id,
+            charge_type,
+            billing_month,
+            amount,
+            paid_amount,
+            due_amount,
+            status,
+            due_date,
+            description,
+            boarder:boarders(id, full_name, boarder_code, phone_number)
+          `)
+          .order('due_date', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
 
-      // 5. Allocations & Security Deposits Query
-      const allocationsQuery = supabase
-        .from('allocations')
-        .select(`
-          id,
-          boarder_id,
-          seat_id,
-          monthly_rent,
-          security_deposit,
-          start_date,
-          end_date,
-          status,
-          remarks,
-          boarder:boarders(id, full_name, boarder_code, phone_number, admission_date, institution, status),
-          seat:seats(id, seat_name, room:rooms(id, flat:flats(id, name, building_id, building:buildings(id, name))))
-        `)
+      // 5. Allocations & Security Deposits Query (paginated beyond 1000-row cap)
+      const allocationsQuery = fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from('allocations')
+          .select(`
+            id,
+            boarder_id,
+            seat_id,
+            monthly_rent,
+            security_deposit,
+            start_date,
+            end_date,
+            status,
+            remarks,
+            boarder:boarders(id, full_name, boarder_code, phone_number, admission_date, institution, status),
+            seat:seats(id, seat_name, room:rooms(id, flat:flats(id, name, building_id, building:buildings(id, name))))
+          `)
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
 
       // 6. Manager Cash Sessions Query
       let sessionsQuery = supabase
@@ -444,19 +461,27 @@ export function useReportsData(filters: ReportFilterState) {
         .lte('transfer_date', `${widenedReceiptEnd}T23:59:59Z`)
         .order('transfer_date', { ascending: false })
 
-      // 11. Date-Range Meal Summary Queries (Selections, Guest Bookings, Settings, Active Rate)
-      const mealSelectionsQuery = supabase
-        .from('meal_selections')
-        .select('boarder_id, meal_date, breakfast, lunch, dinner')
-        .gte('meal_date', startDate)
-        .lte('meal_date', endDate)
+      // 11. Date-Range Meal Summary Queries (Paginated so multi-boarder ranges never hit 1000-row cap)
+      const mealSelectionsQuery = fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from('meal_selections')
+          .select('boarder_id, meal_date, breakfast, lunch, dinner')
+          .gte('meal_date', startDate)
+          .lte('meal_date', endDate)
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
 
-      const guestMealsQuery = supabase
-        .from('guest_meal_bookings')
-        .select('boarder_id, meal_date, session, guest_count, status')
-        .gte('meal_date', startDate)
-        .lte('meal_date', endDate)
-        .eq('status', 'CONFIRMED')
+      const guestMealsQuery = fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from('guest_meal_bookings')
+          .select('boarder_id, meal_date, session, guest_count, status')
+          .gte('meal_date', startDate)
+          .lte('meal_date', endDate)
+          .eq('status', 'CONFIRMED')
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
 
       const mealSettingsQuery = supabase
         .from('meal_settings')

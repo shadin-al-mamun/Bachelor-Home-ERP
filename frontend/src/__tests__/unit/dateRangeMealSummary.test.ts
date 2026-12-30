@@ -7,6 +7,7 @@ import {
   type ReportGuestMealInput,
 } from '../../features/reports/utils/reportCalculations'
 import { getReportExportData } from '../../features/reports/reportExportData'
+import { fetchAllSupabaseRows } from '../../utils/supabasePagination'
 
 describe('Date-Range Meal Summary Report', () => {
   const baseBoarders: ReportMealBoarderInput[] = [
@@ -266,5 +267,34 @@ describe('Date-Range Meal Summary Report', () => {
     expect(exportData.summaryRow?.lunchCount).toBe(10)
     expect(exportData.summaryRow?.dinnerCount).toBe(10)
     expect(exportData.summaryRow?.estimatedCost).toBe(10 * (26 + 52 + 52))
+  })
+
+  it('fetchAllSupabaseRows collects all batches past 1000 rows so late opt-outs are never truncated', async () => {
+    const pageSize = 3
+    const fakeTable = Array.from({ length: 7 }, (_, i) => ({
+      boarder_id: i === 6 ? 'monir' : `b-${i}`,
+      meal_date: '2026-12-28',
+      breakfast: false,
+      lunch: false,
+      dinner: false,
+    }))
+
+    const rangesCalled: Array<[number, number]> = []
+    const res = await fetchAllSupabaseRows(async (from, to) => {
+      rangesCalled.push([from, to])
+      return {
+        data: fakeTable.slice(from, to + 1),
+        error: null,
+      }
+    }, pageSize)
+
+    expect(res.error).toBeNull()
+    expect(res.data).toHaveLength(7)
+    expect(rangesCalled).toEqual([
+      [0, 2],
+      [3, 5],
+      [6, 8],
+    ])
+    expect(res.data.find((r) => r.boarder_id === 'monir')?.breakfast).toBe(false)
   })
 })

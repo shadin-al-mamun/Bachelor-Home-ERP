@@ -33,6 +33,7 @@ import {
   classifyMealActorGroup,
   getMealActorRoleLabelBn,
   getMealSessionLabelBn,
+  formatMealAuditTimestampBn,
   type MealAuditActorGroup,
   type MealAuditChangeType,
 } from './api/useMealSettingsAndRates'
@@ -1044,22 +1045,15 @@ export const MealSettingsPage: React.FC = () => {
                             ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                             : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
 
+                      const { dateText, timeText } = formatMealAuditTimestampBn(log.changed_at)
+
                       return (
                         <tr key={log.id} className="hover:bg-slate-900/40">
                           <td className="py-3 px-3">
-                            <div className="text-slate-200 font-mono">
-                              {new Date(log.changed_at).toLocaleDateString('bn-BD', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                              })}
-                            </div>
-                            <div className="text-[10px] text-slate-400 font-mono">
-                              {new Date(log.changed_at).toLocaleTimeString('bn-BD', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </div>
+                            <div className="text-slate-200 font-mono">{dateText}</div>
+                            {timeText && (
+                              <div className="text-[10px] text-slate-400 font-mono">{timeText}</div>
+                            )}
                           </td>
 
                           <td className="py-3 px-3">

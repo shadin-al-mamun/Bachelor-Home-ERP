@@ -32,7 +32,9 @@ import {
   classifyMealActorGroup,
   getMealActorRoleLabelBn,
   getMealSessionLabelBn,
+  formatMealAuditTimestampBn,
 } from '@/features/meals/api/useMealSettingsAndRates'
+import { hasStaffFreeMealKeyword } from '@/features/reports/utils/reportCalculations'
 import { StaffMealControlModal } from '@/features/meals/components/StaffMealControlModal'
 
 export interface BoarderMealRecordsTabProps {
@@ -171,6 +173,9 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
   // Admission Date & Allocation Boundaries
   const admitDate = boarder.admission_date || boarder.active_allocation?.start_date
   const allocEndDate = (boarder.active_allocation as any)?.end_date
+  const isStaffFreeMeal =
+    hasStaffFreeMealKeyword(boarder.institution) ||
+    hasStaffFreeMealKeyword((boarder.active_allocation as any)?.remarks)
 
   // Generate All Days of the Month with Opt-Out Mess Evaluation
   const dailyRecords: DayMealRecord[] = useMemo(() => {
@@ -263,9 +268,10 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
       const residentMeals = (bActive ? 0.5 : 0) + (lActive ? 1.0 : 0) + (dActive ? 1.0 : 0)
       const dayTotalMeals = Math.round((residentMeals + (guestB * 0.5) + (guestL * 1.0) + (guestD * 1.0)) * 10) / 10
 
-      const residentCost =
-        (bActive ? bRate : 0) + (lActive ? lRate : 0) + (dActive ? dRate : 0)
-      const totalCost = residentCost + guestTotalCost
+      const residentCost = isStaffFreeMeal
+        ? 0
+        : (bActive ? bRate : 0) + (lActive ? lRate : 0) + (dActive ? dRate : 0)
+      const totalCost = isStaffFreeMeal ? 0 : residentCost + guestTotalCost
 
       records.push({
         dateStr,
@@ -310,6 +316,7 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
     bEnabled,
     lEnabled,
     dEnabled,
+    isStaffFreeMeal,
   ])
 
   // Aggregate Key Statistics
@@ -321,6 +328,9 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
     let breakfastCount = 0
     let lunchCount = 0
     let dinnerCount = 0
+    let breakfastConsumedCount = 0
+    let lunchConsumedCount = 0
+    let dinnerConsumedCount = 0
     let guestMealsCount = 0
     let optOutMealsCount = 0
     let activeDaysCount = 0
@@ -352,6 +362,9 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
 
         // Meals elapsed up to today
         if (r.dateStr <= todayStr) {
+          if (r.breakfast) breakfastConsumedCount++
+          if (r.lunch) lunchConsumedCount++
+          if (r.dinner) dinnerConsumedCount++
           totalMealsConsumed += r.totalMeals
           totalCostConsumed += r.totalCost
         }
@@ -366,6 +379,9 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
       breakfastCount,
       lunchCount,
       dinnerCount,
+      breakfastConsumedCount,
+      lunchConsumedCount,
+      dinnerConsumedCount,
       guestMealsCount,
       optOutMealsCount,
       activeDaysCount,
@@ -567,7 +583,9 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
             </div>
           </div>
           <div className="text-[10px] text-slate-500 pt-2 border-t border-slate-800/80">
-            রেট: সকাল ৳{bRate} | দুপুর ৳{lRate} | রাত ৳{dRate}
+            {isStaffFreeMeal
+              ? 'স্টাফ ফ্রি মিল সুবিধা (৳০)'
+              : `রেট: সকাল ৳${bRate} | দুপুর ৳${lRate} | রাত ৳${dRate}`}
           </div>
         </div>
 
@@ -635,15 +653,21 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs font-medium">
               <span className="text-slate-400">নাস্তা:</span>
-              <span className="font-mono font-bold text-white">{stats.breakfastCount}টি</span>
+              <span className="font-mono font-bold text-white">
+                {stats.breakfastConsumedCount}টি <span className="text-[10px] text-slate-400 font-normal">(মাস: {stats.breakfastCount})</span>
+              </span>
             </div>
             <div className="flex items-center justify-between text-xs font-medium">
               <span className="text-slate-400">দুপুর:</span>
-              <span className="font-mono font-bold text-white">{stats.lunchCount}টি</span>
+              <span className="font-mono font-bold text-white">
+                {stats.lunchConsumedCount}টি <span className="text-[10px] text-slate-400 font-normal">(মাস: {stats.lunchCount})</span>
+              </span>
             </div>
             <div className="flex items-center justify-between text-xs font-medium">
               <span className="text-slate-400">রাত:</span>
-              <span className="font-mono font-bold text-white">{stats.dinnerCount}টি</span>
+              <span className="font-mono font-bold text-white">
+                {stats.dinnerConsumedCount}টি <span className="text-[10px] text-slate-400 font-normal">(মাস: {stats.dinnerCount})</span>
+              </span>
             </div>
           </div>
           <div className="text-[11px] text-amber-300 font-medium pt-2 border-t border-slate-800/80 flex items-center justify-between">
@@ -975,22 +999,15 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
                         ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                         : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
 
+                  const { dateText, timeText } = formatMealAuditTimestampBn(log.changed_at)
+
                   return (
                     <tr key={log.id} className="hover:bg-slate-900/40">
                       <td className="py-2.5 px-3 font-mono text-[11px] text-slate-300">
-                        <div>
-                          {new Date(log.changed_at).toLocaleDateString('bn-BD', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {new Date(log.changed_at).toLocaleTimeString('bn-BD', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </div>
+                        <div>{dateText}</div>
+                        {timeText && (
+                          <div className="text-[10px] text-slate-400">{timeText}</div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-200">{formatDateBn(log.meal_date)}</td>
                       <td className="py-2.5 px-3 text-slate-200 font-medium">

@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
+import { fetchAllSupabaseRows } from '@/utils/supabasePagination'
 import type { MealSettings, MealRate, MealSession } from '@/types/database'
 import { MOCK_MEAL_SETTINGS, MOCK_ACTIVE_RATE, getStoredActiveMealRate, saveStoredActiveMealRate } from './useMeals'
 
@@ -301,6 +302,33 @@ export function getMealSessionLabelBn(session?: string | null): string {
   }
 }
 
+/**
+ * Formats a meal audit UTC timestamp explicitly in Asia/Dhaka (UTC+6) Bengali locale.
+ */
+export function formatMealAuditTimestampBn(isoTimestamp?: string | null): {
+  dateText: string
+  timeText: string
+} {
+  if (!isoTimestamp) return { dateText: '—', timeText: '' }
+  const parsed = new Date(isoTimestamp)
+  if (Number.isNaN(parsed.getTime())) return { dateText: '—', timeText: '' }
+
+  return {
+    dateText: parsed.toLocaleDateString('bn-BD', {
+      timeZone: 'Asia/Dhaka',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+    timeText: parsed.toLocaleTimeString('bn-BD', {
+      timeZone: 'Asia/Dhaka',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }),
+  }
+}
+
 export function filterMealAuditLogs(
   logs: MealChangeAuditItem[],
   filters: MealAuditFilterParams
@@ -431,37 +459,41 @@ export async function calculateClientOptOutBillingPreview(
     guestMealsRes,
     chargesRes,
   ] = await Promise.all([
-    supabase
-      .from('boarders')
-      .select(`
-        id,
-        full_name,
-        boarder_code,
-        phone_number,
-        admission_date,
-        leaving_date,
-        institution,
-        status,
-        active_allocation:allocations(
+    fetchAllSupabaseRows((from, to) =>
+      supabase
+        .from('boarders')
+        .select(`
           id,
-          start_date,
-          end_date,
+          full_name,
+          boarder_code,
+          phone_number,
+          admission_date,
+          leaving_date,
+          institution,
           status,
-          remarks,
-          seat:seats(
+          active_allocation:allocations(
             id,
-            seat_name,
-            seat_code,
-            room:rooms(
+            start_date,
+            end_date,
+            status,
+            remarks,
+            seat:seats(
               id,
-              name,
-              flat:flats(id, name)
+              seat_name,
+              seat_code,
+              room:rooms(
+                id,
+                name,
+                flat:flats(id, name)
+              )
             )
           )
-        )
-      `)
-      .in('status', ['ACTIVE', 'LEFT'])
-      .order('full_name', { ascending: true }),
+        `)
+        .in('status', ['ACTIVE', 'LEFT'])
+        .order('full_name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
 
     supabase
       .from('meal_rates')
@@ -472,25 +504,37 @@ export async function calculateClientOptOutBillingPreview(
 
     supabase.from('meal_settings').select('*').limit(1),
 
-    supabase
-      .from('meal_selections')
-      .select('*')
-      .gte('meal_date', startDate)
-      .lte('meal_date', endDate),
+    fetchAllSupabaseRows((from, to) =>
+      supabase
+        .from('meal_selections')
+        .select('*')
+        .gte('meal_date', startDate)
+        .lte('meal_date', endDate)
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
 
-    supabase
-      .from('guest_meal_bookings')
-      .select('*')
-      .gte('meal_date', startDate)
-      .lte('meal_date', endDate)
-      .eq('status', 'CONFIRMED'),
+    fetchAllSupabaseRows((from, to) =>
+      supabase
+        .from('guest_meal_bookings')
+        .select('*')
+        .gte('meal_date', startDate)
+        .lte('meal_date', endDate)
+        .eq('status', 'CONFIRMED')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
 
-    supabase
-      .from('boarder_charges')
-      .select('id, boarder_id, amount, paid_amount, status')
-      .eq('charge_type', 'MEAL')
-      .eq('billing_month', startDate)
-      .neq('status', 'VOID'),
+    fetchAllSupabaseRows((from, to) =>
+      supabase
+        .from('boarder_charges')
+        .select('id, boarder_id, amount, paid_amount, status')
+        .eq('charge_type', 'MEAL')
+        .eq('billing_month', startDate)
+        .neq('status', 'VOID')
+        .order('id', { ascending: true })
+        .range(from, to)
+    ),
   ])
 
   // Auto-heal legacy 1664.00 duplicate guest meal charges in boarder_charges table

@@ -620,7 +620,7 @@ export interface ReportGuestMealInput {
 
 const STAFF_FREE_MEAL_KEYWORDS = ['কর্মচারী', 'স্টাফ', 'ফ্রি মিল']
 
-function hasStaffFreeMealKeyword(text: string | null | undefined): boolean {
+export function hasStaffFreeMealKeyword(text: string | null | undefined): boolean {
   if (!text) return false
   return STAFF_FREE_MEAL_KEYWORDS.some((kw) => text.includes(kw))
 }

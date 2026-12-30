@@ -3,6 +3,7 @@ import {
   classifyMealActorGroup,
   getMealActorRoleLabelBn,
   getMealSessionLabelBn,
+  formatMealAuditTimestampBn,
   filterMealAuditLogs,
   type MealChangeAuditItem,
 } from '@/features/meals/api/useMealSettingsAndRates'
@@ -96,5 +97,15 @@ describe('mealAuditTrail helpers', () => {
     expect(filterMealAuditLogs(SAMPLE_LOGS, { mealDate: '2026-12-21' }).map((l) => l.id)).toEqual(['a-3'])
     expect(filterMealAuditLogs(SAMPLE_LOGS, { search: 'এনামুল' }).map((l) => l.id)).toEqual(['a-2'])
     expect(filterMealAuditLogs(SAMPLE_LOGS, { search: 'ফ্ল্যাট-৪০৩' }).map((l) => l.id)).toEqual(['a-3'])
+  })
+
+  it('formats audit timestamps explicitly in Asia/Dhaka timezone and handles invalid dates', () => {
+    // 2026-12-29T17:18:00Z == 2026-12-29 23:18:00 Asia/Dhaka (still Dec 29 in Dhaka, not Dec 30)
+    const dhakaDec29 = formatMealAuditTimestampBn('2026-12-29T17:18:00Z')
+    expect(dhakaDec29.dateText).toContain('২৯')
+    expect(dhakaDec29.timeText).toBeTruthy()
+
+    expect(formatMealAuditTimestampBn(null)).toEqual({ dateText: '—', timeText: '' })
+    expect(formatMealAuditTimestampBn('not-a-date')).toEqual({ dateText: '—', timeText: '' })
   })
 })
