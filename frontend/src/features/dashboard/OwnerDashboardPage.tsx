@@ -42,10 +42,10 @@ import {
   useFinancialAccounts,
   useReceipts,
   getVisibleFinancialAccounts,
-  isNonCashAccountReceipt,
 } from '@/features/billing/api/useReceipts'
 import { useExpenses } from '@/features/expenses/api/useExpenses'
-import { useIncomes, useAccountTransfers } from '@/features/finance/api/useFinance'
+import { useIncomes, useAccountTransfers, useAccountWithdrawals } from '@/features/finance/api/useFinance'
+import { computeSingleAccountLiveBalance } from '@/features/finance/utils/accountBalance'
 import { useUsersList } from '@/features/governance/api/useUserManagement'
 
 export const OwnerDashboardPage: React.FC = () => {
@@ -113,13 +113,14 @@ export const OwnerDashboardPage: React.FC = () => {
   // Authoritative Running Ledger Balance (Single Source of Truth matching /finance/accounts)
   const { data: accounts = [], refetch: refetchAccounts } = useFinancialAccounts()
   const { data: receipts = [] } = useReceipts({ status: 'VALID' })
-  const { data: expenses = [] } = useExpenses({ status: 'APPROVED' })
+  const { data: expenses = [] } = useExpenses({ status: 'ALL' })
   const {
     data: pendingExpenses = [],
     refetch: refetchPendingExpenses,
   } = useExpenses({ status: 'PENDING' }, { enabled: canReviewPendingExpenses })
   const { data: incomes = [] } = useIncomes()
   const { data: transfers = [], refetch: refetchTransfers } = useAccountTransfers()
+  const { data: withdrawals = [] } = useAccountWithdrawals()
   const { data: usersList = [] } = useUsersList()
 
   const managerUsers = useMemo(() => {
@@ -130,91 +131,17 @@ export const OwnerDashboardPage: React.FC = () => {
     return getVisibleFinancialAccounts(accounts, profile)
   }, [accounts, profile])
 
-  const visibleAccountIds = useMemo(() => {
-    return new Set(visibleAccounts.map((a) => a.id))
-  }, [visibleAccounts])
-
-  const rawLedgerEntries = useMemo(() => {
-    const list: Array<{ accountId: string; credit: number; debit: number }> = []
-
-    // 0. Opening Balance entries for visible accounts
-    visibleAccounts.forEach((acc: any) => {
-      const openBal = Number(acc.opening_balance) || 0
-      if (openBal <= 0) return
-      list.push({
-        accountId: acc.id,
-        credit: openBal,
-        debit: 0,
-      })
-    })
-
-    // 1. Receipts (Bill Collection Credit — exclude non-cash offline opening deposits & deposit adjustments)
-    receipts.forEach((r: any) => {
-      if (r.is_void) return
-      if (isNonCashAccountReceipt(r)) return
-      if (!visibleAccountIds.has(r.destination_account_id)) return
-      list.push({
-        accountId: r.destination_account_id,
-        credit: Number(r.amount) || 0,
-        debit: 0,
-      })
-    })
-
-    // 2. Non-rent Incomes
-    incomes.forEach((inc: any) => {
-      if (!visibleAccountIds.has(inc.destination_account_id)) return
-      list.push({
-        accountId: inc.destination_account_id,
-        credit: Number(inc.amount) || 0,
-        debit: 0,
-      })
-    })
-
-    // 3. Approved Expenses (Debit)
-    expenses.forEach((exp: any) => {
-      if (exp.approval_status === 'REJECTED') return
-      if (!visibleAccountIds.has(exp.source_account_id)) return
-      list.push({
-        accountId: exp.source_account_id,
-        credit: 0,
-        debit: Number(exp.amount) || 0,
-      })
-    })
-
-    // 4. Internal Transfers (Only Approved transfers affect ledger & balances)
-    transfers.forEach((trf: any) => {
-      if (trf.status === 'PENDING' || trf.status === 'REJECTED') return
-      if (visibleAccountIds.has(trf.from_account_id)) {
-        list.push({
-          accountId: trf.from_account_id,
-          credit: 0,
-          debit: Number(trf.amount) || 0,
-        })
-      }
-      if (visibleAccountIds.has(trf.to_account_id)) {
-        list.push({
-          accountId: trf.to_account_id,
-          credit: Number(trf.amount) || 0,
-          debit: 0,
-        })
-      }
-    })
-
-    return list
-  }, [visibleAccounts, visibleAccountIds, receipts, incomes, expenses, transfers])
-
   const getAccountEffectiveBalance = useMemo(() => {
-    return (acc: any) => {
-      const accEntries = rawLedgerEntries.filter((e) => e.accountId === acc.id)
-      if (accEntries.length > 0) {
-        const net = accEntries.reduce((sum, e) => sum + e.credit - e.debit, 0)
-        return Math.max(0, net)
-      }
-      const cur = Number(acc.current_balance) || 0
-      const open = Number(acc.opening_balance) || 0
-      return cur > 0 ? cur : open
-    }
-  }, [rawLedgerEntries])
+    return (acc: any) =>
+      computeSingleAccountLiveBalance({
+        account: acc,
+        receipts,
+        incomes,
+        expenses,
+        transfers,
+        withdrawals,
+      })
+  }, [receipts, incomes, expenses, transfers, withdrawals])
 
   const managerCashAccounts = useMemo(() => {
     return visibleAccounts.filter((a: any) =>
@@ -897,8 +824,14 @@ export const OwnerDashboardPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-amber-400 mt-2">
-                  ৳{liveTotalCashCustody.toLocaleString('en-IN')}
+                <div
+                  className={`text-2xl sm:text-3xl font-extrabold font-mono mt-2 ${
+                    liveTotalCashCustody < 0 ? 'text-rose-400' : 'text-amber-400'
+                  }`}
+                >
+                  {liveTotalCashCustody < 0
+                    ? `-৳${Math.abs(liveTotalCashCustody).toLocaleString('en-IN')}`
+                    : `৳${liveTotalCashCustody.toLocaleString('en-IN')}`}
                 </div>
 
                 <p className="text-[10px] text-amber-200/80 mt-0.5">
@@ -929,8 +862,14 @@ export const OwnerDashboardPage: React.FC = () => {
                               {item.account_name}
                             </span>
                           </div>
-                          <span className="text-xs font-black font-mono text-emerald-400 shrink-0">
-                            ৳{item.balance.toLocaleString('en-IN')}
+                          <span
+                            className={`text-xs font-black font-mono shrink-0 ${
+                              item.balance < 0 ? 'text-rose-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            {item.balance < 0
+                              ? `-৳${Math.abs(item.balance).toLocaleString('en-IN')} (ঘাটতি)`
+                              : `৳${item.balance.toLocaleString('en-IN')}`}
                           </span>
                         </div>
                       ))}

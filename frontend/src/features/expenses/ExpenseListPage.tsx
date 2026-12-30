@@ -160,10 +160,13 @@ export const ExpenseListPage: React.FC = () => {
         pendingCount += 1
       }
 
-      if (e.flat_id) {
-        totalFlatWise += e.amount
-      } else {
-        totalGeneral += e.amount
+      // Exclude rejected vouchers from Flat-wise & General Hostel Expense totals
+      if (e.approval_status !== 'REJECTED') {
+        if (e.flat_id) {
+          totalFlatWise += e.amount
+        } else {
+          totalGeneral += e.amount
+        }
       }
     })
 

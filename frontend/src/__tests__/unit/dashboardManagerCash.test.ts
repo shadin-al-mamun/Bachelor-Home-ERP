@@ -187,4 +187,48 @@ describe('Dashboard Manager Cash Custody Ledger & Breakdown Logic', () => {
     expect(enamulMgrBal).toBe(enamulAdminBal)
     expect(anisMgrBal).toBe(anisAdminBal)
   })
+
+  it('preserves negative signed balance when expenses exceed drawer balance so Total Active Funds reconciles with NOI + opening', () => {
+    const anisAcc = { id: 'acc-anis', opening_balance: 7019, current_balance: 0 }
+    const enamulAcc = { id: 'acc-enamul', opening_balance: 0, current_balance: 0 }
+    const mainAcc = { id: 'acc-main', opening_balance: 0, current_balance: 0 }
+
+    const receipts = [
+      { id: 'r1', destination_account_id: 'acc-enamul', amount: 65200, is_void: false, payment_method: 'CASH' },
+      { id: 'r2', destination_account_id: 'acc-anis', amount: 10000, is_void: false, payment_method: 'CASH' },
+      { id: 'r3', destination_account_id: 'acc-main', amount: 36385, is_void: false, payment_method: 'CASH' },
+    ]
+    const expenses = [
+      // Anisuzzaman spent 23,312 against 7,019 + 10,000 = 17,019 -> -6,293 deficit
+      { id: 'e1', source_account_id: 'acc-anis', amount: 23312, approval_status: 'APPROVED' },
+    ]
+
+    const anisBal = computeSingleAccountLiveBalance({
+      account: anisAcc,
+      receipts,
+      incomes: [],
+      expenses,
+      transfers: [],
+    })
+    const enamulBal = computeSingleAccountLiveBalance({
+      account: enamulAcc,
+      receipts,
+      incomes: [],
+      expenses,
+      transfers: [],
+    })
+    const mainBal = computeSingleAccountLiveBalance({
+      account: mainAcc,
+      receipts,
+      incomes: [],
+      expenses,
+      transfers: [],
+    })
+
+    expect(anisBal).toBe(-6293)
+    const totalActiveFunds = enamulBal + anisBal + mainBal
+    const expectedFunds = (65200 + 10000 + 36385 - 23312) + 7019
+    expect(totalActiveFunds).toBe(expectedFunds)
+    expect(totalActiveFunds).toBe(95292)
+  })
 })

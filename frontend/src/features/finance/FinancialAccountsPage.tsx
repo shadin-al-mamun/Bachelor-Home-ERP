@@ -552,7 +552,11 @@ export const FinancialAccountsPage: React.FC = () => {
                 ? 'আমার ম্যানেজার ক্যাশ স্থিতি (Assigned Cash Drawer Balance)'
                 : 'মোট সমন্বিত হোস্টেল তহবিল (Total Active Funds)'}
             </span>
-            <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-400 mt-0.5">
+            <div
+              className={`text-2xl sm:text-3xl font-black font-mono mt-0.5 ${
+                totalHostelFunds < 0 ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
               {formatCurrencyBn(totalHostelFunds)}
             </div>
           </div>
@@ -703,9 +707,25 @@ export const FinancialAccountsPage: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 block">বর্তমান লাইভ স্থিতি:</span>
-                    <span className="font-mono font-black text-emerald-400 text-sm">
-                      {formatCurrencyBn(getAccountEffectiveBalance(acc))}
-                    </span>
+                    {(() => {
+                      const liveBal = getAccountEffectiveBalance(acc)
+                      return (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`font-mono font-black text-sm ${
+                              liveBal < 0 ? 'text-rose-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            {formatCurrencyBn(liveBal)}
+                          </span>
+                          {liveBal < 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[9px] font-bold">
+                              ঘাটতি / অতিরিক্ত ব্যয়
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 </div>
               </div>

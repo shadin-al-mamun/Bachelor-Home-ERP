@@ -857,8 +857,15 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     </span>
                   )}
                   {selectedAccount && (
-                    <span className="text-[10px] text-emerald-400 font-mono">
-                      ব্যালেন্স: ৳{selectedAccountBalance.toLocaleString('en-IN')}
+                    <span
+                      className={`text-[10px] font-mono ${
+                        selectedAccountBalance < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400'
+                      }`}
+                    >
+                      ব্যালেন্স:{' '}
+                      {selectedAccountBalance < 0
+                        ? `-৳${Math.abs(selectedAccountBalance).toLocaleString('en-IN')}`
+                        : `৳${selectedAccountBalance.toLocaleString('en-IN')}`}
                     </span>
                   )}
                 </div>
@@ -870,34 +877,53 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 disabled={!isAdmin && availableAccounts.length === 1}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700/80 text-white text-xs focus:outline-none focus:border-indigo-500 transition-all disabled:opacity-90 disabled:cursor-not-allowed"
               >
-                {availableAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.account_name} — ৳{getAccountBalance(a).toLocaleString('en-IN')}
-                  </option>
-                ))}
+                {availableAccounts.map((a) => {
+                  const bal = getAccountBalance(a)
+                  const balText =
+                    bal < 0
+                      ? `-৳${Math.abs(bal).toLocaleString('en-IN')}`
+                      : `৳${bal.toLocaleString('en-IN')}`
+                  return (
+                    <option key={a.id} value={a.id}>
+                      {a.account_name} — {balText}
+                    </option>
+                  )
+                })}
               </select>
             </div>
           </div>
 
-          {/* Live Balance Deduction Snippet */}
+          {/* Live Balance Deduction Snippet (Non-blocking warning if overdraft) */}
           {selectedAccount && parsedAmount > 0 && (
-            <div className={`p-3 rounded-2xl border text-xs flex items-center justify-between ${
+            <div className={`p-3 rounded-2xl border text-xs space-y-1.5 ${
               remainingBalance < 0
                 ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
                 : 'bg-indigo-950/30 border-indigo-500/20 text-indigo-300'
             }`}>
-              <div className="flex items-center gap-2">
-                <Info className="w-4 h-4 shrink-0" />
-                <span>
-                  {selectedAccount.account_name} ব্যালেন্স কর্তন:
-                </span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <Info className="w-4 h-4 shrink-0" />
+                  <span>
+                    {selectedAccount.account_name} ব্যালেন্স কর্তন:
+                  </span>
+                </div>
+                <div className="font-mono font-semibold">
+                  {selectedAccountBalance < 0
+                    ? `-৳${Math.abs(selectedAccountBalance).toLocaleString('en-IN')}`
+                    : `৳${selectedAccountBalance.toLocaleString('en-IN')}`}{' '}
+                  − ৳{parsedAmount.toLocaleString('en-IN')} ={' '}
+                  <span className={remainingBalance < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                    {remainingBalance < 0
+                      ? `-৳${Math.abs(remainingBalance).toLocaleString('en-IN')}`
+                      : `৳${remainingBalance.toLocaleString('en-IN')}`}
+                  </span>
+                </div>
               </div>
-              <div className="font-mono font-semibold">
-                ৳{selectedAccountBalance.toLocaleString('en-IN')} − ৳{parsedAmount.toLocaleString('en-IN')} ={' '}
-                <span className={remainingBalance < 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
-                  ৳{remainingBalance.toLocaleString('en-IN')}
-                </span>
-              </div>
+              {remainingBalance < 0 && (
+                <p className="text-[11px] text-amber-300/90 leading-relaxed pl-6">
+                  সতর্কতা: অ্যাকাউন্টের স্থিতির চেয়ে বেশি খরচ এন্ট্রি হচ্ছে। হিসাব ঠিক রাখতে এখনই সাবমিট করতে পারবেন—অ্যাকাউন্টে এটি ঘাটতি/ঋণাত্মক ব্যালেন্স হিসেবে দেখাবে এবং পরে আদায় বা ট্রান্সফারে সমন্বয় হবে।
+                </p>
+              )}
             </div>
           )}
 

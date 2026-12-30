@@ -108,5 +108,5 @@ export function computeSingleAccountLiveBalance(params: {
 
   const totalCredits = openBal + creditReceipts + creditIncomes + creditTransfers
   const totalDebits = debitExpenses + debitTransfers + debitWithdrawals
-  return Math.max(0, totalCredits - totalDebits)
+  return totalCredits - totalDebits
 }
