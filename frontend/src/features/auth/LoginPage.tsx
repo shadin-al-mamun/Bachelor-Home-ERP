@@ -562,35 +562,41 @@ export const LoginPage: React.FC = () => {
             const phoneFilters = normalizedPhone
               ? `,phone_number.eq.${normalizedPhone},phone_number.eq.+88${normalizedPhone}`
               : ''
-            const { data: bdr } = await supabase
+            const { data: bdrList } = await supabase
               .from('boarders')
               .select('id, status, user_id')
+              .neq('status', 'REJECTED')
               .or(`user_id.eq.${data.user.id}${phoneFilters},email.eq.${loginEmail}`)
-              .limit(1)
-              .maybeSingle()
+              .order('created_at', { ascending: false })
+              .limit(10)
 
             // Call security-definer claim RPC to ensure boarder row is linked to auth user
             try {
               await supabase.rpc('claim_my_boarder_profile')
             } catch {
               // fallback to direct update if RPC is pending
-              if (bdr && !bdr.user_id) {
-                await supabase.from('boarders').update({ user_id: data.user.id }).eq('id', bdr.id)
+              const unlinked = (bdrList || []).find((row: any) => !row.user_id)
+              if (unlinked) {
+                await supabase.from('boarders').update({ user_id: data.user.id }).eq('id', unlinked.id)
               }
             }
 
-            if (bdr) {
-              boarderStatus = bdr.status
-
+            if (bdrList && bdrList.length > 0) {
+              const bdrIds = bdrList.map((row: any) => row.id)
               const { data: alloc } = await supabase
                 .from('allocations')
-                .select('id')
-                .eq('boarder_id', bdr.id)
+                .select('id, boarder_id')
+                .in('boarder_id', bdrIds)
                 .eq('status', 'ACTIVE')
                 .limit(1)
                 .maybeSingle()
 
-              if (alloc) {
+              const matchedSeatedBdr = alloc
+                ? bdrList.find((row: any) => row.id === alloc.boarder_id) || bdrList[0]
+                : bdrList.find((row: any) => row.status === 'ACTIVE') || bdrList[0]
+
+              boarderStatus = matchedSeatedBdr.status
+              if (alloc && matchedSeatedBdr.status !== 'LEFT') {
                 hasActiveSeat = true
               }
             }

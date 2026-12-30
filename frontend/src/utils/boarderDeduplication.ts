@@ -111,3 +111,21 @@ export function deduplicateBoarderRows<T extends Record<string, any>>(rawList: T
 
   return result
 }
+
+/**
+ * Preserves an earlier boarder admission date when allocating or re-allocating a seat,
+ * preventing a later seat-assignment date (e.g. 24 Dec) from overwriting an earlier
+ * admission date (e.g. 01 Dec).
+ */
+export function resolvePreservedAdmissionDate(
+  existingAdmissionDate?: string | null,
+  allocationStartDate?: string | null,
+  fallbackToday?: string
+): string {
+  const existing = existingAdmissionDate ? existingAdmissionDate.slice(0, 10) : ''
+  const start = allocationStartDate ? allocationStartDate.slice(0, 10) : ''
+  if (existing && start) {
+    return existing <= start ? existing : start
+  }
+  return existing || start || (fallbackToday ? fallbackToday.slice(0, 10) : '')
+}

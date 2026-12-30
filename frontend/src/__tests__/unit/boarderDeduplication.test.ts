@@ -3,6 +3,7 @@ import {
   normalizePhoneTrailing10,
   resolveStrictAllocationsForBoarder,
   deduplicateBoarderRows,
+  resolvePreservedAdmissionDate,
 } from '../../utils/boarderDeduplication'
 
 describe('Boarder Deduplication & Strict Seat Allocation Resolution', () => {
@@ -135,5 +136,12 @@ describe('Boarder Deduplication & Strict Seat Allocation Resolution', () => {
     expect(shafins[0].admission_date).toBe('2026-12-01')
     expect(result.some((r) => r.boarder_code === 'BDR-2026-3001')).toBe(true)
     expect(result.some((r) => r.boarder_code === 'BDR-2026-6446')).toBe(true)
+  })
+
+  it('resolvePreservedAdmissionDate preserves earlier admission date when allocating on a later date', () => {
+    expect(resolvePreservedAdmissionDate('2026-12-01', '2026-12-24', '2026-12-30')).toBe('2026-12-01')
+    expect(resolvePreservedAdmissionDate('2026-12-24', '2026-12-01', '2026-12-30')).toBe('2026-12-01')
+    expect(resolvePreservedAdmissionDate(null, '2026-12-24', '2026-12-30')).toBe('2026-12-24')
+    expect(resolvePreservedAdmissionDate(undefined, undefined, '2026-12-30')).toBe('2026-12-30')
   })
 })

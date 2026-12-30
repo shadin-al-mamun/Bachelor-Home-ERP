@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
 import { getDhakaTodayStr } from '@/utils/date'
+import { resolvePreservedAdmissionDate } from '@/utils/boarderDeduplication'
 
 export interface AllocateSeatParams {
   boarderId: string
@@ -49,12 +50,19 @@ export function useAllocateSeatMutation() {
 
       // 1. Prepare boarder: look up by boarders.id OR boarders.user_id to ensure real boarder ID is resolved
       try {
-        const { data: bdr } = await supabase
+        const { data: bdrCandidates } = await supabase
           .from('boarders')
-          .select('id, status, user_id, email, phone_number')
+          .select('id, status, user_id, email, phone_number, admission_date, created_at')
+          .neq('status', 'REJECTED')
           .or(`id.eq.${effectiveBoarderId},user_id.eq.${effectiveBoarderId}`)
-          .maybeSingle()
-        existingBoarder = bdr
+          .order('created_at', { ascending: true })
+          .limit(5)
+
+        existingBoarder =
+          (bdrCandidates || []).find((b: any) => b.id === effectiveBoarderId) ||
+          (bdrCandidates || []).find((b: any) => b.status === 'ACTIVE') ||
+          (bdrCandidates || [])[0] ||
+          null
 
         if (!existingBoarder) {
           // Check if boarderId matches a profile ID (applicant registered via Auth/profiles)
@@ -79,13 +87,13 @@ export function useAllocateSeatMutation() {
             if (orFilters) {
               const res = await supabase
                 .from('boarders')
-                .select('id, status, user_id')
+                .select('id, status, user_id, email, phone_number, admission_date')
                 .neq('status', 'REJECTED')
                 .or(orFilters)
                 .order('created_at', { ascending: true })
-                .limit(1)
-                .maybeSingle()
-              bdrMatch = res.data
+                .limit(5)
+              const list = res.data || []
+              bdrMatch = list.find((b: any) => b.status === 'ACTIVE') || list[0] || null
             }
 
             if (bdrMatch) {
@@ -127,7 +135,11 @@ export function useAllocateSeatMutation() {
               status: 'ACTIVE',
               user_id: targetUserId || existingBoarder.user_id,
               remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
-              admission_date: params.startDate || getDhakaTodayStr(),
+              admission_date: resolvePreservedAdmissionDate(
+                existingBoarder.admission_date,
+                params.startDate,
+                getDhakaTodayStr()
+              ),
               updated_at: new Date().toISOString(),
             })
             .eq('id', existingBoarder.id)
@@ -308,7 +320,11 @@ export function useAllocateSeatMutation() {
             status: 'ACTIVE',
             leaving_date: null,
             remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
-            admission_date: params.startDate || getDhakaTodayStr(),
+            admission_date: resolvePreservedAdmissionDate(
+              existingBoarder?.admission_date,
+              params.startDate,
+              getDhakaTodayStr()
+            ),
             updated_at: new Date().toISOString(),
           })
           .eq('id', effectiveBoarderId)
@@ -333,7 +349,11 @@ export function useAllocateSeatMutation() {
           .update({
             status: 'ACTIVE',
             leaving_date: null,
-            admission_date: params.startDate || getDhakaTodayStr(),
+            admission_date: resolvePreservedAdmissionDate(
+              existingBoarder?.admission_date,
+              params.startDate,
+              getDhakaTodayStr()
+            ),
             remarks: params.remarks || 'সিট বরাদ্দ সম্পন্ন',
             updated_at: new Date().toISOString(),
           })

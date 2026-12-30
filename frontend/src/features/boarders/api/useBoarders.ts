@@ -1769,7 +1769,60 @@ export function useBoarder(id?: string) {
         throw new Error('প্রশাসনিক কর্মকর্তা প্রোফাইল বোর্ডার তালিকায় অন্তর্ভুক্ত নয়।')
       }
 
-      const activeAlloc = resolveBoarderActiveAllocation(data.active_allocation)
+      let activeAlloc = resolveBoarderActiveAllocation(data.active_allocation)
+
+      // If this boarder row has no direct allocation, check strict user_id sibling allocations
+      // (keeps BoarderDetailPage consistent with useBoarders() if split rows exist before DB merge)
+      if (!activeAlloc && data.user_id) {
+        try {
+          const { data: siblingAllocs } = await supabase
+            .from('allocations')
+            .select(`
+              id,
+              boarder_id,
+              seat_id,
+              monthly_rent,
+              security_deposit,
+              start_date,
+              end_date,
+              status,
+              cancellation_reason,
+              seat:seats(
+                id,
+                seat_code,
+                seat_name,
+                default_rent,
+                room:rooms(
+                  id,
+                  room_code,
+                  name,
+                  flat:flats(
+                    id,
+                    flat_code,
+                    name,
+                    building:buildings(id, name)
+                  )
+                )
+              ),
+              boarder:boarders!inner(id, user_id)
+            `)
+            .eq('status', 'ACTIVE')
+            .eq('boarder.user_id', data.user_id)
+            .order('created_at', { ascending: false })
+
+          if (siblingAllocs && siblingAllocs.length > 0) {
+            activeAlloc = resolveBoarderActiveAllocation(siblingAllocs)
+          }
+        } catch {
+          // ignore fallback error
+        }
+      }
+
+      const todayForAlloc = getDhakaTodayStr()
+      let resolvedDetailStatus = data.status
+      if (activeAlloc && (!activeAlloc.end_date || activeAlloc.end_date >= todayForAlloc)) {
+        resolvedDetailStatus = 'ACTIVE'
+      }
 
       // Fetch non-void receipts to calculate accurate totalPaid, advance credit, and security deposit
       let boarderReceipts: any[] = []
@@ -1914,6 +1967,7 @@ export function useBoarder(id?: string) {
 
       return {
         ...data,
+        status: resolvedDetailStatus,
         photo_url: resolvedPhotoUrl,
         active_allocation: activeAlloc,
         charges,
@@ -2182,20 +2236,66 @@ export function useApproveApplicantMutation() {
         return { success: true, boarder: item }
       }
 
-      // 2. Update boarder status in Supabase if configured
+      // 2. Update boarder status in Supabase if configured (never downgrade ACTIVE/seated boarders to PENDING)
       let boarder: any = null
-      const { data: existingBdr } = await supabase
+      const { data: directBdrs } = await supabase
         .from('boarders')
         .select('*')
+        .neq('status', 'REJECTED')
         .or(`id.eq.${boarderId},user_id.eq.${boarderId}`)
-        .maybeSingle()
+        .order('created_at', { ascending: true })
+        .limit(5)
+
+      let existingBdr: any =
+        (directBdrs || []).find((b: any) => b.status === 'ACTIVE') || (directBdrs || [])[0] || null
+
+      // If not matched by id/user_id, check profile's email/phone to avoid creating duplicate PENDING rows
+      let pRow: any = null
+      if (!existingBdr) {
+        const { data: profData } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', boarderId)
+          .maybeSingle()
+        pRow = profData
+
+        if (pRow) {
+          const normPhone = normalizePhoneTrailing10(pRow.phone_number)
+          const { data: candidateBdrs } = await supabase
+            .from('boarders')
+            .select('*')
+            .neq('status', 'REJECTED')
+            .order('created_at', { ascending: true })
+
+          existingBdr =
+            (candidateBdrs || []).find(
+              (b: any) =>
+                (pRow.email && b.email && b.email.toLowerCase().trim() === pRow.email.toLowerCase().trim()) ||
+                (normPhone.length === 10 && normalizePhoneTrailing10(b.phone_number) === normPhone)
+            ) || null
+        }
+      }
 
       if (existingBdr) {
+        // Guard: Check if this boarder already has an ACTIVE seat allocation
+        const { data: activeSeatRows } = await supabase
+          .from('allocations')
+          .select('id')
+          .eq('boarder_id', existingBdr.id)
+          .eq('status', 'ACTIVE')
+          .limit(1)
+
+        const alreadySeatedOrActive =
+          existingBdr.status === 'ACTIVE' || Boolean(activeSeatRows && activeSeatRows.length > 0)
+
         const { data: updatedBdr, error: bError } = await supabase
           .from('boarders')
           .update({
-            status: 'PENDING',
-            remarks: remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।',
+            status: alreadySeatedOrActive ? 'ACTIVE' : 'PENDING',
+            user_id: existingBdr.user_id || pRow?.id || (boarderId !== existingBdr.id ? boarderId : null),
+            remarks: alreadySeatedOrActive
+              ? (existingBdr.remarks || 'সিট বরাদ্দ সম্পন্ন')
+              : (remarks || 'অ্যাডমিন কর্তৃক আবেদন যাচাইপূর্বক অনুমোদিত (সিট বরাদ্দের অপেক্ষায়)।'),
             updated_at: new Date().toISOString(),
           })
           .eq('id', existingBdr.id)
@@ -2206,11 +2306,14 @@ export function useApproveApplicantMutation() {
         boarder = updatedBdr
       } else {
         // boarderId is an applicant profile ID: create real boarders row with PENDING status
-        const { data: pRow } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', boarderId)
-          .maybeSingle()
+        if (!pRow) {
+          const { data: profData } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', boarderId)
+            .maybeSingle()
+          pRow = profData
+        }
 
         if (pRow) {
           const randomCode = 'BDR-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000)
