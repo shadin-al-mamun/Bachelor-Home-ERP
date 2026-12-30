@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient'
+import { fetchAllSupabaseRows } from '@/utils/supabasePagination'
 import { useBoarders } from '@/features/boarders/api/useBoarders'
 import { useBoarderDuesSummary } from '@/features/billing/api/useBilling'
 import type { ExtendedReceipt } from '@/features/billing/api/useReceipts'
@@ -34,7 +35,7 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
   const runningMonth = useMemo(() => todayStr.slice(0, 7), [todayStr])
 
   const [selectedFlatId, setSelectedFlatId] = useState<string>('ALL')
-  const [onlyWithDues, setOnlyWithDues] = useState<boolean>(false)
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'NO_RECEIPT' | 'PARTIAL_DUE' | 'ONLY_DUES'>('ALL')
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [isCardExpanded, setIsCardExpanded] = useState<boolean>(true)
   const [collapsedFlats, setCollapsedFlats] = useState<Set<string>>(new Set())
@@ -48,10 +49,14 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
     queryKey: ['dashboard-active-boarder-charges'],
     queryFn: async (): Promise<BoarderCharge[]> => {
       if (!isSupabaseConfigured) return []
-      const { data, error } = await supabase
-        .from('boarder_charges')
-        .select('id, boarder_id, charge_type, billing_month, amount, paid_amount, due_amount, status, due_date, description')
-        .neq('status', 'VOID')
+      const { data, error } = await fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from('boarder_charges')
+          .select('id, boarder_id, charge_type, billing_month, amount, paid_amount, due_amount, status, due_date, description')
+          .neq('status', 'VOID')
+          .order('id', { ascending: true })
+          .range(from, to)
+      )
       if (error) {
         console.warn('dashboard-active-boarder-charges fetch failed:', error.message)
         return []
@@ -79,7 +84,9 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
       .filter((g) => selectedFlatId === 'ALL' || g.flatId === selectedFlatId)
       .map((g) => {
         const filteredBoarders = g.boarders.filter((b) => {
-          if (onlyWithDues && b.totalDue <= 0) return false
+          if (statusFilter === 'NO_RECEIPT' && b.paymentStatus !== 'NO_RECEIPT') return false
+          if (statusFilter === 'PARTIAL_DUE' && b.paymentStatus !== 'PARTIAL_DUE') return false
+          if (statusFilter === 'ONLY_DUES' && b.totalDue <= 0) return false
           if (!q) return true
           return (
             b.fullName.toLowerCase().includes(q) ||
@@ -94,16 +101,20 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
           ...g,
           boarders: filteredBoarders,
           boarderCount: filteredBoarders.length,
+          noReceiptCount: filteredBoarders.filter((b) => b.paymentStatus === 'NO_RECEIPT').length,
+          partialDueCount: filteredBoarders.filter((b) => b.paymentStatus === 'PARTIAL_DUE').length,
           dueBoarderCount: filteredBoarders.filter((b) => b.totalDue > 0).length,
           totalDueAmount: filteredBoarders.reduce((sum, b) => sum + b.totalDue, 0),
         }
       })
       .filter((g) => g.boarders.length > 0)
-  }, [report.flatGroups, selectedFlatId, onlyWithDues, searchQuery])
+  }, [report.flatGroups, selectedFlatId, statusFilter, searchQuery])
 
   const visibleTotals = useMemo(() => {
     return {
       boarders: filteredGroups.reduce((s, g) => s + g.boarderCount, 0),
+      noReceipt: filteredGroups.reduce((s, g) => s + g.noReceiptCount, 0),
+      partialDue: filteredGroups.reduce((s, g) => s + g.partialDueCount, 0),
       withDues: filteredGroups.reduce((s, g) => s + g.dueBoarderCount, 0),
       totalDue: filteredGroups.reduce((s, g) => s + g.totalDueAmount, 0),
     }
@@ -131,7 +142,7 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>রানিং মাসে রিসিপ্টবিহীন / টাকা জমা হয়নি এমন বর্ডার তালিকা (ফ্ল্যাটওয়ারী)</span>
+              <span>রানিং মাসে রিসিপ্টবিহীন ও আংশিক বকেয়া বর্ডার তালিকা (ফ্ল্যাটওয়ারী)</span>
             </h2>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
               {formatYearMonthBn(runningMonth)} (চলতি মাস)
@@ -140,7 +151,10 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 font-semibold">
-              রিসিপ্টবিহীন: {report.totalUncollectedBoarders} জন ({report.flatGroups.length} টি ফ্ল্যাট)
+              রিসিপ্টবিহীন: {report.totalNoReceiptCount} জন ({report.noReceiptFlatCount} টি ফ্ল্যাট)
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 font-semibold">
+              আংশিক জমা (বকেয়া বাকি): {report.totalPartialPaidWithDuesCount} জন
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 font-semibold">
               মোট বকেয়া: {formatCurrencyBn(report.totalDueAmount)} ({report.totalWithDuesCount} জন বকেয়াসহ)
@@ -188,22 +202,40 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
                 </select>
               </div>
 
-              {/* Filter Only With Dues Toggle */}
-              <div className="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-[11px] font-semibold">
+              {/* Status & Dues Filter Toggle */}
+              <div className="flex flex-wrap items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-[11px] font-semibold gap-0.5">
                 <button
                   type="button"
-                  onClick={() => setOnlyWithDues(false)}
+                  onClick={() => setStatusFilter('ALL')}
                   className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                    !onlyWithDues ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                    statusFilter === 'ALL' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   সকল ({report.totalUncollectedBoarders})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOnlyWithDues(true)}
+                  onClick={() => setStatusFilter('NO_RECEIPT')}
                   className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                    onlyWithDues ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
+                    statusFilter === 'NO_RECEIPT' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  রিসিপ্টবিহীন ({report.totalNoReceiptCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('PARTIAL_DUE')}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    statusFilter === 'PARTIAL_DUE' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  আংশিক জমা ({report.totalPartialPaidWithDuesCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('ONLY_DUES')}
+                  className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                    statusFilter === 'ONLY_DUES' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   শুধু বকেয়া আছে ({report.totalWithDuesCount})
@@ -273,6 +305,11 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
                         <span className="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 font-semibold">
                           {group.boarderCount} জন
                         </span>
+                        {group.partialDueCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 font-semibold">
+                            {group.partialDueCount} আংশিক
+                          </span>
+                        )}
                         <span
                           className={`px-2 py-0.5 rounded-md border font-mono font-bold ${
                             group.totalDueAmount > 0
@@ -298,7 +335,7 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
                             <tr className="border-b border-slate-800/70 bg-slate-950/60 text-slate-400 text-[11px] uppercase">
                               <th className="py-2.5 px-4">বর্ডার ও আইডি</th>
                               <th className="py-2.5 px-4">সিট ও মাসিক ভাড়া</th>
-                              <th className="py-2.5 px-4">সর্বশেষ রিসিপ্ট</th>
+                              <th className="py-2.5 px-4">সর্বশেষ রিসিপ্ট ও জমা</th>
                               <th className="py-2.5 px-4 text-right">বর্তমান বকেয়া</th>
                               <th className="py-2.5 px-4 text-right">পদক্ষেপ</th>
                             </tr>
@@ -334,8 +371,24 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
                                   )}
                                 </td>
                                 <td className="py-2.5 px-4 text-slate-400 text-[11px]">
-                                  {b.lastPaymentDate ? (
-                                    <span>{formatDateBn(b.lastPaymentDate)}</span>
+                                  {b.paymentStatus === 'PARTIAL_DUE' ? (
+                                    <div className="space-y-0.5">
+                                      <span className="inline-block px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-semibold">
+                                        আংশিক জমা: {formatCurrencyBn(b.runningMonthPaid)}
+                                      </span>
+                                      {b.lastPaymentDate && (
+                                        <span className="block text-[10px] text-slate-400">
+                                          সর্বশেষ: {formatDateBn(b.lastPaymentDate)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : b.lastPaymentDate ? (
+                                    <div>
+                                      <span>{formatDateBn(b.lastPaymentDate)}</span>
+                                      <span className="block text-[10px] text-amber-400/90">
+                                        এ মাসে জমা নেই
+                                      </span>
+                                    </div>
                                   ) : (
                                     <span className="text-amber-400/90">কোনো রিসিপ্ট নেই</span>
                                   )}
@@ -401,8 +454,8 @@ export const MonthlyUncollectedBoardersCard: React.FC<MonthlyUncollectedBoarders
           {filteredGroups.length > 0 && (
             <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
               <span>
-                প্রদর্শিত ফ্ল্যাট: {filteredGroups.length} টি • বর্ডার: {visibleTotals.boarders} জন (বকেয়াসহ{' '}
-                {visibleTotals.withDues} জন)
+                প্রদর্শিত ফ্ল্যাট: {filteredGroups.length} টি • বর্ডার: {visibleTotals.boarders} জন (রিসিপ্টবিহীন{' '}
+                {visibleTotals.noReceipt}, আংশিক জমা {visibleTotals.partialDue}, বকেয়াসহ {visibleTotals.withDues} জন)
               </span>
               <span className="font-mono font-bold text-rose-300">
                 প্রদর্শিত মোট বকেয়া: {formatCurrencyBn(visibleTotals.totalDue)}

@@ -180,6 +180,85 @@ describe('computeRunningMonthUnpaidBoardersByFlat', () => {
       boarderId: 'b-void-open',
       totalDue: 1200,
       lastPaymentDate: null,
+      paymentStatus: 'NO_RECEIPT',
+      runningMonthPaid: 0,
+    })
+  })
+
+  it('includes partial payers who paid in the running month but still owe dues, while excluding fully paid boarders', () => {
+    const boarders: BoarderWithRelations[] = [
+      makeBoarder({ id: 'b-full', boarder_code: 'BDR-11', full_name: 'Full Paid', flatId: 'f-206', flatName: 'ফ্ল্যাট-২০৬', floor: 2, seatCode: '206-S1' }),
+      makeBoarder({ id: 'b-partial', boarder_code: 'BDR-12', full_name: 'Partial Paid With Due', flatId: 'f-206', flatName: 'ফ্ল্যাট-২০৬', floor: 2, seatCode: '206-S2' }),
+      makeBoarder({ id: 'b-zero', boarder_code: 'BDR-13', full_name: 'No Receipt', flatId: 'f-303', flatName: 'ফ্ল্যাট-৩০৩', floor: 3, seatCode: '303-S1' }),
+    ]
+
+    const receipts = [
+      { id: 'r-full', boarder_id: 'b-full', amount: 2500, receipt_date: '2026-12-03T10:00:00+06:00', is_void: false, payment_method: 'CASH' },
+      { id: 'r-partial', boarder_id: 'b-partial', amount: 1200, receipt_date: '2026-12-06T10:00:00+06:00', is_void: false, payment_method: 'CASH' },
+    ]
+
+    const charges: BoarderCharge[] = [
+      {
+        id: 'c-full',
+        boarder_id: 'b-full',
+        charge_type: 'RENT',
+        billing_month: '2026-12-01',
+        amount: 2500,
+        paid_amount: 2500,
+        due_amount: 0,
+        status: 'PAID',
+        due_date: '2026-12-10',
+        created_at: '',
+        updated_at: '',
+      },
+      {
+        id: 'c-partial',
+        boarder_id: 'b-partial',
+        charge_type: 'RENT',
+        billing_month: '2026-12-01',
+        amount: 3000,
+        paid_amount: 1200,
+        due_amount: 1800,
+        status: 'PARTIALLY_PAID',
+        due_date: '2026-12-10',
+        created_at: '',
+        updated_at: '',
+      },
+      {
+        id: 'c-zero',
+        boarder_id: 'b-zero',
+        charge_type: 'RENT',
+        billing_month: '2026-12-01',
+        amount: 2000,
+        paid_amount: 0,
+        due_amount: 2000,
+        status: 'UNPAID',
+        due_date: '2026-12-10',
+        created_at: '',
+        updated_at: '',
+      },
+    ]
+
+    const report = computeRunningMonthUnpaidBoardersByFlat({
+      boarders,
+      receipts,
+      charges,
+      targetMonth: '2026-12',
+      todayStr: '2026-12-08',
+    })
+
+    expect(report.totalUncollectedBoarders).toBe(2)
+    expect(report.totalNoReceiptCount).toBe(1)
+    expect(report.noReceiptFlatCount).toBe(1)
+    expect(report.totalPartialPaidWithDuesCount).toBe(1)
+    expect(report.totalDueAmount).toBe(3800)
+
+    const partialRow = report.flatGroups[0].boarders[0]
+    expect(partialRow).toMatchObject({
+      boarderId: 'b-partial',
+      paymentStatus: 'PARTIAL_DUE',
+      runningMonthPaid: 1200,
+      totalDue: 1800,
     })
   })
 })

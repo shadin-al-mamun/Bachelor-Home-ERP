@@ -20,6 +20,8 @@ export interface UncollectedReceiptLike extends ReceiptClassificationInput {
   amount?: number | null
 }
 
+export type UncollectedBoarderPaymentStatus = 'NO_RECEIPT' | 'PARTIAL_DUE'
+
 export interface UncollectedBoarderItem {
   boarderId: string
   boarderCode: string
@@ -33,6 +35,8 @@ export interface UncollectedBoarderItem {
   seatCode: string
   monthlyRent: number
   lastPaymentDate: string | null
+  paymentStatus: UncollectedBoarderPaymentStatus
+  runningMonthPaid: number
   regularDue: number
   depositDue: number
   totalDue: number
@@ -47,6 +51,8 @@ export interface FlatUncollectedGroup {
   buildingName: string
   boarders: UncollectedBoarderItem[]
   boarderCount: number
+  noReceiptCount: number
+  partialDueCount: number
   dueBoarderCount: number
   totalDueAmount: number
 }
@@ -55,6 +61,9 @@ export interface UncollectedBoardersReport {
   targetMonth: string
   flatGroups: FlatUncollectedGroup[]
   totalUncollectedBoarders: number
+  totalNoReceiptCount: number
+  noReceiptFlatCount: number
+  totalPartialPaidWithDuesCount: number
   totalWithDuesCount: number
   totalDueAmount: number
 }
@@ -92,9 +101,10 @@ export interface ComputeUncollectedBoardersParams {
 }
 
 /**
- * Identifies ACTIVE resident boarders who have NO valid payment receipt
- * in the running month (excluding void receipts and historical offline opening deposit migrations),
- * groups them flat-wise (ফ্ল্যাটওয়ারী), and computes their outstanding dues.
+ * Identifies ACTIVE resident boarders who either have NO valid payment receipt
+ * in the running month (excluding void receipts and historical offline opening
+ * deposit migrations) OR made partial payments in the running month but still
+ * owe outstanding dues (`totalDue > 0`), grouped flat-wise (ফ্ল্যাটওয়ারী).
  */
 export function computeRunningMonthUnpaidBoardersByFlat({
   boarders,
@@ -107,7 +117,7 @@ export function computeRunningMonthUnpaidBoardersByFlat({
   const resolvedToday = todayStr || getDhakaTodayStr()
   const resolvedMonth = targetMonth || resolvedToday.slice(0, 7)
 
-  const paidInMonthIds = new Set<string>()
+  const runningMonthPaidByBoarder = new Map<string, number>()
   const receiptsByBoarder = new Map<string, UncollectedReceiptLike[]>()
   const lastPaymentByBoarder = new Map<string, string>()
 
@@ -135,7 +145,7 @@ export function computeRunningMonthUnpaidBoardersByFlat({
     }
 
     if (resolveReceiptMonthKey(r) === resolvedMonth) {
-      paidInMonthIds.add(bId)
+      runningMonthPaidByBoarder.set(bId, (runningMonthPaidByBoarder.get(bId) || 0) + amt)
     }
   }
 
@@ -162,16 +172,30 @@ export function computeRunningMonthUnpaidBoardersByFlat({
     if (b.status && b.status !== 'ACTIVE') continue
     seenBoarderIds.add(b.id)
 
-    // Skip if boarder already has a valid receipt in targetMonth
-    if (paidInMonthIds.has(b.id) || (b.user_id && paidInMonthIds.has(b.user_id))) {
-      continue
-    }
-
     const alloc = resolveBoarderActiveAllocation(b.active_allocation, resolvedToday)
     const isFutureAdvanceBooking = Boolean(alloc?.start_date && alloc.start_date > resolvedToday)
 
     const boarderCharges = chargesByBoarderId.get(b.id) || []
-    const boarderReceipts = receiptsByBoarder.get(b.id) || []
+    const seenReceiptIds = new Set<string>()
+    const boarderReceipts: UncollectedReceiptLike[] = []
+    for (const r of receiptsByBoarder.get(b.id) || []) {
+      if (r.id) seenReceiptIds.add(r.id)
+      boarderReceipts.push(r)
+    }
+    if (b.user_id && b.user_id !== b.id) {
+      for (const r of receiptsByBoarder.get(b.user_id) || []) {
+        if (r.id && seenReceiptIds.has(r.id)) continue
+        boarderReceipts.push(r)
+      }
+    }
+
+    const runningMonthPaid = Math.round(
+      ((runningMonthPaidByBoarder.get(b.id) || 0) +
+        (b.user_id && b.user_id !== b.id ? runningMonthPaidByBoarder.get(b.user_id) || 0 : 0)) *
+        100
+    ) / 100
+    const hasPaidInRunningMonth = runningMonthPaid > 0
+
     const summaryDueRow = duesByBoarderId.get(b.id)
 
     let regularDue = 0
@@ -194,6 +218,15 @@ export function computeRunningMonthUnpaidBoardersByFlat({
       regularDue = totalDue
       advanceBalance = Number(b.advance_balance || 0) || 0
     }
+
+    // Exclude boarders who already paid in the running month AND have zero remaining dues
+    if (hasPaidInRunningMonth && totalDue <= 0) {
+      continue
+    }
+
+    const paymentStatus: UncollectedBoarderPaymentStatus = hasPaidInRunningMonth
+      ? 'PARTIAL_DUE'
+      : 'NO_RECEIPT'
 
     // Skip unseated boarders with zero dues or future-starting bookings with zero dues
     if ((!alloc || isFutureAdvanceBooking) && totalDue <= 0) {
@@ -224,7 +257,10 @@ export function computeRunningMonthUnpaidBoardersByFlat({
       '—'
     const monthlyRent = Number(alloc?.monthly_rent || 0) || 0
     const lastPaymentDate =
-      lastPaymentByBoarder.get(b.id) || summaryDueRow?.last_payment_date || null
+      lastPaymentByBoarder.get(b.id) ||
+      (b.user_id ? lastPaymentByBoarder.get(b.user_id) : undefined) ||
+      summaryDueRow?.last_payment_date ||
+      null
 
     const item: UncollectedBoarderItem = {
       boarderId: b.id,
@@ -239,6 +275,8 @@ export function computeRunningMonthUnpaidBoardersByFlat({
       seatCode,
       monthlyRent,
       lastPaymentDate,
+      paymentStatus,
+      runningMonthPaid,
       regularDue,
       depositDue,
       totalDue,
@@ -255,6 +293,8 @@ export function computeRunningMonthUnpaidBoardersByFlat({
         buildingName,
         boarders: [],
         boarderCount: 0,
+        noReceiptCount: 0,
+        partialDueCount: 0,
         dueBoarderCount: 0,
         totalDueAmount: 0,
       }
@@ -263,6 +303,11 @@ export function computeRunningMonthUnpaidBoardersByFlat({
 
     group.boarders.push(item)
     group.boarderCount += 1
+    if (paymentStatus === 'PARTIAL_DUE') {
+      group.partialDueCount += 1
+    } else {
+      group.noReceiptCount += 1
+    }
     if (totalDue > 0) {
       group.dueBoarderCount += 1
       group.totalDueAmount += totalDue
@@ -287,6 +332,9 @@ export function computeRunningMonthUnpaidBoardersByFlat({
     })
 
   const totalUncollectedBoarders = flatGroups.reduce((s, g) => s + g.boarderCount, 0)
+  const totalNoReceiptCount = flatGroups.reduce((s, g) => s + g.noReceiptCount, 0)
+  const noReceiptFlatCount = flatGroups.filter((g) => g.noReceiptCount > 0).length
+  const totalPartialPaidWithDuesCount = flatGroups.reduce((s, g) => s + g.partialDueCount, 0)
   const totalWithDuesCount = flatGroups.reduce((s, g) => s + g.dueBoarderCount, 0)
   const totalDueAmount = flatGroups.reduce((s, g) => s + g.totalDueAmount, 0)
 
@@ -294,6 +342,9 @@ export function computeRunningMonthUnpaidBoardersByFlat({
     targetMonth: resolvedMonth,
     flatGroups,
     totalUncollectedBoarders,
+    totalNoReceiptCount,
+    noReceiptFlatCount,
+    totalPartialPaidWithDuesCount,
     totalWithDuesCount,
     totalDueAmount,
   }
