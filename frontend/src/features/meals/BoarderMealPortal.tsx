@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   UtensilsCrossed,
   Calendar,
+  CalendarDays,
   Lock,
   CheckCheck,
   XCircle,
@@ -26,6 +27,8 @@ import { isPhoneMatch } from '@/utils/phone'
 import { formatCurrencyBn } from '@/utils/date'
 import { computeOptOutMonthMealForecast, getPortalMealSelectionsRange } from '@/utils/mealSummary'
 import { useCurrentBoarder } from '@/features/boarders/api/useCurrentBoarder'
+import type { BoarderWithRelations } from '@/features/boarders/api/useBoarders'
+import { BoarderMealRecordsTab } from '@/features/boarders/components/BoarderMealRecordsTab'
 import {
   getDhakaNow,
   formatDhakaDate,
@@ -63,8 +66,23 @@ export const BoarderMealPortal: React.FC = () => {
   tomorrow.setDate(tomorrow.getDate() + 1)
   const tomorrowStr = formatDhakaDate(tomorrow)
 
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [activePortalTab, setActivePortalTab] = useState<'SELECT' | 'RECORDS'>(() =>
+    searchParams.get('tab') === 'records' ? 'RECORDS' : 'SELECT'
+  )
   const [selectedDate, setSelectedDate] = useState<string>(tomorrowStr)
   const [selectedBoarderId, setSelectedBoarderId] = useState<string>('')
+
+  const handlePortalTabChange = (tab: 'SELECT' | 'RECORDS') => {
+    setActivePortalTab(tab)
+    const next = new URLSearchParams(searchParams)
+    if (tab === 'RECORDS') {
+      next.set('tab', 'records')
+    } else {
+      next.delete('tab')
+    }
+    setSearchParams(next, { replace: true })
+  }
 
   // Override Modal state (for staff)
   const [overrideModal, setOverrideModal] = useState<{
@@ -153,6 +171,23 @@ export const BoarderMealPortal: React.FC = () => {
 
   // Current active boarder info
   const activeBoarder = authoritativeBoarder || boarders.find((b) => b.id === selectedBoarderId) || (isStaff || !isSupabaseConfigured ? boarders[0] : null)
+
+  const portalBoarderForRecords = React.useMemo<BoarderWithRelations | null>(() => {
+    if (!activeBoarder?.id) return null
+    const existingAlloc = (activeBoarder as any).active_allocation
+    const fallbackAlloc = {
+      id: 'portal-active-alloc',
+      boarder_id: activeBoarder.id,
+      start_date: activeBoarder.admission_date || todayStr,
+      status: 'ACTIVE',
+    }
+    return {
+      ...(activeBoarder as any),
+      active_allocation: existingAlloc && existingAlloc.start_date
+        ? existingAlloc
+        : { ...fallbackAlloc, ...(existingAlloc || {}) },
+    } as BoarderWithRelations
+  }, [activeBoarder, todayStr])
 
   // Date status calculation for selected date
   const dateStatus = getDateMealStatus(selectedDate, settings?.cutoff_time || '22:00:00')
@@ -360,6 +395,42 @@ export const BoarderMealPortal: React.FC = () => {
         )}
       </div>
 
+      {/* Portal Sub-Tabs: Meal Selection vs Full-Month Meal Records */}
+      <div className="flex flex-wrap items-center gap-2 bg-slate-900/70 p-1.5 rounded-2xl border border-slate-800/80 w-fit">
+        <button
+          type="button"
+          onClick={() => handlePortalTabChange('SELECT')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activePortalTab === 'SELECT'
+              ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20'
+              : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+          }`}
+        >
+          <UtensilsCrossed className="w-3.5 h-3.5" />
+          <span>মিল নির্বাচন (অন/অফ)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handlePortalTabChange('RECORDS')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activePortalTab === 'RECORDS'
+              ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
+              : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+          }`}
+        >
+          <CalendarDays className="w-3.5 h-3.5" />
+          <span>পুরো মাসের মিল রেকর্ড</span>
+        </button>
+      </div>
+
+      {activePortalTab === 'RECORDS' && portalBoarderForRecords ? (
+        <BoarderMealRecordsTab
+          boarder={portalBoarderForRecords}
+          canManageMeals={false}
+          isPortalView
+        />
+      ) : (
+      <>
       {/* Asia/Dhaka Real-time Clock & 10:00 PM Cutoff Countdown Banner */}
       <CutoffCountdownBanner cutoffTimeStr={settings?.cutoff_time || '22:00:00'} />
 
@@ -751,6 +822,8 @@ export const BoarderMealPortal: React.FC = () => {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Admin Override Modal */}
       {overrideModal && (

@@ -40,6 +40,7 @@ import { StaffMealControlModal } from '@/features/meals/components/StaffMealCont
 export interface BoarderMealRecordsTabProps {
   boarder: BoarderWithRelations
   canManageMeals: boolean
+  isPortalView?: boolean
 }
 
 export interface DayMealRecord {
@@ -72,6 +73,7 @@ export interface DayMealRecord {
 export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
   boarder,
   canManageMeals,
+  isPortalView = false,
 }) => {
   const dhakaNow = getDhakaNow()
   const todayStr = formatDhakaDate(dhakaNow)
@@ -438,13 +440,15 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
             এই বর্ডারের জন্য বর্তমানে কোনো সক্রিয় সিট বরাদ্দ করা হয়নি। শুধুমাত্র সিট বরাদ্দপ্রাপ্ত আবাসিক বর্ডারদের জন্য হোস্টেলের খাবার সেবা ও মিল রেকর্ডস কার্যকর হয়।
           </p>
         </div>
-        <div className="pt-2">
-          <Link to="/accommodation/seats">
-            <Button variant="primary" size="sm" className="bg-primary-600 hover:bg-primary-500 text-xs">
-              সিট বরাদ্দ দিন
-            </Button>
-          </Link>
-        </div>
+        {!isPortalView && (
+          <div className="pt-2">
+            <Link to="/accommodation/seats">
+              <Button variant="primary" size="sm" className="bg-primary-600 hover:bg-primary-500 text-xs">
+                সিট বরাদ্দ দিন
+              </Button>
+            </Link>
+          </div>
+        )}
       </div>
     )
   }
@@ -959,12 +963,14 @@ export const BoarderMealRecordsTab: React.FC<BoarderMealRecordsTabProps> = ({
             >
               {showAllAuditMonths ? `শুধু ${selectedMonth} দেখুন` : 'সকল মাসের ইতিহাস দেখুন'}
             </button>
-            <Link
-              to={`/meals/audit?search=${encodeURIComponent(boarder.boarder_code)}`}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20"
-            >
-              সম্পূর্ণ অডিট লগ ➔
-            </Link>
+            {!isPortalView && (
+              <Link
+                to={`/meals/audit?search=${encodeURIComponent(boarder.boarder_code)}`}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/20"
+              >
+                সম্পূর্ণ অডিট লগ ➔
+              </Link>
+            )}
           </div>
         </div>
 
